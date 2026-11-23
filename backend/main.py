@@ -63,6 +63,10 @@ def get_student_profile(
         "id": student.id,
         "name": student.name,
         "email": student.email,
+        "roll_no": student.roll_no,
+        "department": student.department,
+        "degree": student.degree,
+        "semester": student.semester,
         "user_type": "student",
     }
     

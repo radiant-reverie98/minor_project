@@ -1,5 +1,6 @@
-import { Routes, Route, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { useState, useEffect } from 'react';
 
 import Login from '../pages/student/Login';
 import FacultyLogin from '../pages/faculty/Login';
@@ -8,68 +9,318 @@ import LandingPage from '../pages/LandingPage';
 import FacultyDashboardLayout from '../pages/faculty/FacultyDashboardLayout';
 import DashboardLayout from '../pages/student/DashboardLayout';
 
-function Router() {
-  const navigate = useNavigate();
-  const [faculty, setFaculty] = useState(() => {
-    const savedType = localStorage.getItem('user_type');
+// ==================== STUDENT STORAGE ====================
+const getStudentFromStorage = () => {
+    const userType = localStorage.getItem('user_type');
+    const token = localStorage.getItem('access_token');
 
-    if (savedType !== 'faculty') {
-      return null;
+    if (userType !== 'student' || !token) {
+        return null;
     }
 
     return {
-      id: localStorage.getItem('user_id'),
-      name: localStorage.getItem('user_name'),
+        id: localStorage.getItem('user_id') || '',
+        name: localStorage.getItem('user_name') || '',
+        email: localStorage.getItem('user_email') || '',
+        roll_no: localStorage.getItem('roll_no') || '',
+        department: localStorage.getItem('department') || '',
+        degree: localStorage.getItem('degree') || '',
+        semester: localStorage.getItem('semester') || '',
     };
-  });
+};
 
-  const handleFacultyLogin = (facultyData) => {
-    setFaculty(facultyData);
-    navigate('/faculty/dashboard');
-  };
+// ==================== FACULTY STORAGE ====================
+const getFacultyFromStorage = () => {
+    const userType = localStorage.getItem('user_type');
+    const token = localStorage.getItem('access_token');
 
-  const handleLogout = () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user_type');
-    localStorage.removeItem('user_id');
-    localStorage.removeItem('user_name');
+    if (userType !== 'faculty' || !token) {
+        return null;
+    }
 
-    setFaculty(null);
-    navigate('/login/faculty');
-  };
+    return {
+        id: localStorage.getItem('user_id') || '',
+        name: localStorage.getItem('user_name') || '',
+    };
+};
 
-  return (
-    <Routes>
-      {/* Public routes */}
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/login/student" element={<Login />} />
-      <Route
-        path="/login/faculty"
-        element={<FacultyLogin onLoginSuccess={handleFacultyLogin} />}
-      />
+// ==================== ROUTER ====================
+function Router() {
+    const navigate = useNavigate();
+    const location = useLocation();
 
-      {/* Faculty dashboard */}
-      <Route
-        path="/faculty/dashboard"
-        element={
-          faculty ? (
-            <FacultyDashboardLayout
-              faculty={faculty}
-              onLogout={handleLogout}
+    const [faculty, setFaculty] = useState(() => getFacultyFromStorage());
+    const [student, setStudent] = useState(() => getStudentFromStorage());
+
+    // Authentication checks directly from localStorage
+    const isStudentAuthenticated =
+        localStorage.getItem('access_token') &&
+        localStorage.getItem('user_type') === 'student';
+
+    const isFacultyAuthenticated =
+        localStorage.getItem('access_token') &&
+        localStorage.getItem('user_type') === 'faculty';
+
+    // ==================== LOAD STUDENT PROFILE ====================
+    useEffect(() => {
+        const loadStudentProfile = async () => {
+            const storedStudent = getStudentFromStorage();
+
+            if (!storedStudent) {
+                setStudent(null);
+                return;
+            }
+
+            // Show cached student details immediately
+            setStudent(storedStudent);
+
+            const token = localStorage.getItem('access_token');
+
+            if (!token) return;
+
+            try {
+                const response = await fetch(
+                    'http://127.0.0.1:8000/api/student/profile',
+                    {
+                        method: 'GET',
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                        },
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error('Failed to fetch student profile');
+                }
+
+                const profile = await response.json();
+
+                // Save profile details
+                const studentId =
+                    profile.id ??
+                    profile._id ??
+                    profile.user_id ??
+                    '';
+
+                const studentName = profile.name || '';
+                const studentEmail = profile.email || '';
+                const studentRoll =
+                    profile.roll_no ||
+                    profile.roll_number ||
+                    '';
+
+                const department = profile.department || '';
+                const degree = profile.degree || '';
+                const semester = profile.semester || '';
+
+                localStorage.setItem('user_id', String(studentId));
+                localStorage.setItem('user_name', studentName);
+                localStorage.setItem('user_email', studentEmail);
+                localStorage.setItem('roll_no', studentRoll);
+                localStorage.setItem('department', department);
+                localStorage.setItem('degree', degree);
+                localStorage.setItem('semester', semester);
+
+                // Update React state
+                setStudent({
+                    id: studentId,
+                    name: studentName,
+                    email: studentEmail,
+                    roll_no: studentRoll,
+                    department,
+                    degree,
+                    semester,
+                });
+
+            } catch (error) {
+                console.error(
+                    'Error loading student profile:',
+                    error
+                );
+            }
+        };
+
+        loadStudentProfile();
+    }, [location.pathname]);
+
+    // ==================== FACULTY LOGIN ====================
+    const handleFacultyLogin = (facultyData) => {
+        setFaculty(facultyData);
+
+        navigate('/faculty/dashboard', {
+            replace: true,
+        });
+    };
+
+    // ==================== STUDENT LOGOUT ====================
+    const handleStudentLogout = () => {
+        const keysToRemove = [
+            'access_token',
+            'user_type',
+            'user_id',
+            'user_name',
+            'user_email',
+
+            'roll_no',
+            'roll_number',
+            'rollNumber',
+            'student_roll_number',
+            'user_roll_number',
+
+            'student_id',
+            'student_name',
+            'student_email',
+
+            'department',
+            'student_department',
+
+            'degree',
+            'semester',
+
+            'year',
+            'student_year',
+
+            'course',
+            'student_course',
+        ];
+
+        keysToRemove.forEach((key) => {
+            localStorage.removeItem(key);
+        });
+
+        setStudent(null);
+
+        navigate('/', {
+            replace: true,
+        });
+    };
+
+    // ==================== FACULTY LOGOUT ====================
+    const handleFacultyLogout = () => {
+        const keysToRemove = [
+            'access_token',
+            'user_type',
+            'user_id',
+            'user_name',
+            'user_email',
+        ];
+
+        keysToRemove.forEach((key) => {
+            localStorage.removeItem(key);
+        });
+
+        setFaculty(null);
+
+        navigate('/', {
+            replace: true,
+        });
+    };
+
+    // ==================== ROUTES ====================
+    return (
+        <Routes>
+
+            {/* ==================== LANDING PAGE ==================== */}
+            <Route
+                path="/"
+                element={
+                    isStudentAuthenticated ? (
+                        <Navigate
+                            to="/student/dashboard"
+                            replace
+                        />
+                    ) : isFacultyAuthenticated ? (
+                        <Navigate
+                            to="/faculty/dashboard"
+                            replace
+                        />
+                    ) : (
+                        <LandingPage />
+                    )
+                }
             />
-          ) : (
-            <FacultyLogin onLoginSuccess={handleFacultyLogin} />
-          )
-        }
-      />
 
-      {/* Student dashboard — existing component */}
-      <Route
-        path="/student/dashboard"
-        element={<DashboardLayout />}
-      />
-    </Routes>
-  );
+            {/* ==================== STUDENT LOGIN ==================== */}
+            <Route
+                path="/login/student"
+                element={
+                    isStudentAuthenticated ? (
+                        <Navigate
+                            to="/student/dashboard"
+                            replace
+                        />
+                    ) : (
+                        <Login />
+                    )
+                }
+            />
+
+            {/* ==================== FACULTY LOGIN ==================== */}
+            <Route
+                path="/login/faculty"
+                element={
+                    isFacultyAuthenticated ? (
+                        <Navigate
+                            to="/faculty/dashboard"
+                            replace
+                        />
+                    ) : (
+                        <FacultyLogin
+                            onLoginSuccess={handleFacultyLogin}
+                        />
+                    )
+                }
+            />
+
+            {/* ==================== FACULTY DASHBOARD ==================== */}
+            <Route
+                path="/faculty/dashboard"
+                element={
+                    isFacultyAuthenticated ? (
+                        <FacultyDashboardLayout
+                            faculty={faculty || getFacultyFromStorage()}
+                            onLogout={handleFacultyLogout}
+                        />
+                    ) : (
+                        <Navigate
+                            to="/login/faculty"
+                            replace
+                        />
+                    )
+                }
+            />
+
+            {/* ==================== STUDENT DASHBOARD ==================== */}
+            <Route
+                path="/student/dashboard"
+                element={
+                    isStudentAuthenticated ? (
+                        <DashboardLayout
+                            student={student || getStudentFromStorage()}
+                            onLogout={handleStudentLogout}
+                        />
+                    ) : (
+                        <Navigate
+                            to="/login/student"
+                            replace
+                        />
+                    )
+                }
+            />
+
+            {/* ==================== UNKNOWN ROUTES ==================== */}
+            <Route
+                path="*"
+                element={
+                    <Navigate
+                        to="/"
+                        replace
+                    />
+                }
+            />
+
+        </Routes>
+    );
 }
 
 export default Router;

@@ -109,14 +109,6 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Nav Links */}
-          <nav className="hidden md:flex items-center gap-8 text-sm font-semibold text-slate-600">
-            <a href="#features" className="hover:text-blue-900 transition-colors">Features</a>
-            <a href="#how-it-works" className="hover:text-blue-900 transition-colors">How It Works</a>
-            <a href="#for-users" className="hover:text-blue-900 transition-colors">For Students & Faculty</a>
-            <a href="#faqs" className="hover:text-blue-900 transition-colors">FAQs</a>
-          </nav>
-
           {/* Login Dropdown */}
           <div className="hidden md:flex items-center gap-3">
             <div className="relative" ref={loginRef}>
@@ -320,26 +312,6 @@ export default function LandingPage() {
                         <span>{currentScenario.faculty.slot}</span>
                       </div>
 
-                      <button
-                        onClick={handleBookSlot}
-                        className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1 ${
-                          bookingSuccess 
-                            ? 'bg-emerald-600 text-white' 
-                            : 'bg-blue-900 hover:bg-blue-800 text-white'
-                        }`}
-                      >
-                        {bookingSuccess ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            Confirmed!
-                          </>
-                        ) : (
-                          <>
-                            Book Consultation
-                            <ChevronRight className="w-3.5 h-3.5" />
-                          </>
-                        )}
-                      </button>
                     </div>
                   </div>
 
@@ -674,28 +646,7 @@ export default function LandingPage() {
       </section>
 
       {/* ==================== 7. CTA CALLOUT ==================== */}
-      <section className="py-14 bg-white border-t border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-blue-900 rounded-2xl p-8 sm:p-12 text-center text-white space-y-6 shadow-lg">
-            <div className="max-w-2xl mx-auto space-y-3">
-              <h2 className="text-3xl font-extrabold tracking-tight">
-                Ready to Streamline Academic Support?
-              </h2>
-              <p className="text-blue-100 text-sm sm:text-base">
-                Join students and professors experiencing instant academic answers and organized consultation hours.
-              </p>
-              <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
-                <button className="w-full sm:w-auto px-7 py-3 rounded-lg font-bold bg-white text-blue-900 hover:bg-blue-50 transition-all text-sm">
-                  Log In to Campus Portal
-                </button>
-                <button className="w-full sm:w-auto px-7 py-3 rounded-lg font-bold bg-blue-800 text-white border border-blue-700 hover:bg-blue-700 transition-all text-sm">
-                  Contact University Admin
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      
 
       {/* ==================== 8. FOOTER ==================== */}
       <footer className="bg-slate-900 text-slate-400 py-12 text-sm border-t border-slate-800">
@@ -726,9 +677,8 @@ export default function LandingPage() {
           <div>
             <h4 className="text-xs font-bold text-slate-200 uppercase tracking-wider mb-3">Portals</h4>
             <ul className="space-y-2 text-xs">
-              <li><a href="#" className="hover:text-white transition-colors">Student Login</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Faculty Portal</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Admin Dashboard</a></li>
+              <li><a href="/login/student" className="hover:text-white transition-colors">Student Login</a></li>
+              <li><a href="/login/faculty" className="hover:text-white transition-colors">Faculty Portal</a></li>
             </ul>
           </div>
 
@@ -751,10 +701,6 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
           <div>
             © {new Date().getFullYear()} FacultyConnect AI. All rights reserved.
-          </div>
-          <div className="flex gap-6">
-            <a href="#" className="hover:text-slate-400">Privacy Policy</a>
-            <a href="#" className="hover:text-slate-400">Terms of Service</a>
           </div>
         </div>
       </footer>
