@@ -23,6 +23,10 @@ class CreateChatRequest(BaseModel):
     title: str = Field(default="New Conversation", min_length=1, max_length=255)
 
 
+class RenameChatRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+
+
 class CreateMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=10000)
 
@@ -204,6 +208,83 @@ def list_my_chats(
         .order_by(ChatHistory.updated_at.desc(), ChatHistory.id.desc())
         .all()
     )
+
+
+@router.delete("/")
+def hide_all_chats(
+    current_user: dict = Depends(require_student),
+    db: Session = Depends(get_db),
+):
+    """Hide all of the current student's conversations without deleting records or messages."""
+    chats = (
+        db.query(ChatHistory)
+        .filter(
+            ChatHistory.student_id == current_user["user_id"],
+            ChatHistory.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for chat in chats:
+        chat.is_deleted = True
+    db.commit()
+    return {
+        "message": "All conversations were hidden from your chat list.",
+        "hidden_count": len(chats),
+    }
+
+
+@router.patch("/{chat_id}", response_model=ChatResponse)
+def rename_chat(
+    chat_id: int,
+    chat_data: RenameChatRequest,
+    current_user: dict = Depends(require_student),
+    db: Session = Depends(get_db),
+):
+    """Rename one of the current student's visible conversations."""
+    title = chat_data.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="Conversation name cannot be empty")
+
+    chat = (
+        db.query(ChatHistory)
+        .filter(
+            ChatHistory.id == chat_id,
+            ChatHistory.student_id == current_user["user_id"],
+            ChatHistory.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    chat.title = title
+    db.commit()
+    db.refresh(chat)
+    return chat
+
+
+@router.delete("/{chat_id}")
+def hide_chat(
+    chat_id: int,
+    current_user: dict = Depends(require_student),
+    db: Session = Depends(get_db),
+):
+    """Hide a conversation from the student's list without deleting its records."""
+    chat = (
+        db.query(ChatHistory)
+        .filter(
+            ChatHistory.id == chat_id,
+            ChatHistory.student_id == current_user["user_id"],
+            ChatHistory.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    chat.is_deleted = True
+    db.commit()
+    return {"message": "Conversation hidden from your chat list."}
 
 
 @router.get("/{chat_id}/messages", response_model=list[MessageResponse])
