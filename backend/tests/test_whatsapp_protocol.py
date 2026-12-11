@@ -30,6 +30,24 @@ class ProtocolTests(unittest.TestCase):
         with patch.dict(os.environ, {"WHATSAPP_DEVELOPMENT_MODE": "true"}, clear=True):
             with self.assertRaises(ValueError): config()
 
+    def test_configuration_diagnostics_do_not_print_values(self):
+        with patch.dict(os.environ, {"WHATSAPP_DEVELOPMENT_MODE": "true",
+                                     "WHATSAPP_TEST_RECIPIENT": "private-invalid-value",
+                                     "WHATSAPP_ACCESS_TOKEN": "private-access-token"}, clear=True):
+            with self.assertRaises(ValueError) as exc:
+                config()
+            self.assertIn("WHATSAPP_TEST_RECIPIENT", str(exc.exception))
+            self.assertIn("WHATSAPP_VERIFY_TOKEN", str(exc.exception))
+            self.assertNotIn("private-", str(exc.exception))
+            self.assertNotIn("WHATSAPP_ACCESS_TOKEN", str(exc.exception))
+
+    def test_optional_empty_version_uses_default(self):
+        with patch.dict(os.environ, {"WHATSAPP_DEVELOPMENT_MODE":"true",
+            "WHATSAPP_TEST_RECIPIENT":"+919999999999", "WHATSAPP_PHONE_NUMBER_ID":"123",
+            "WHATSAPP_ACCESS_TOKEN":"test", "WHATSAPP_APP_SECRET":"test",
+            "WHATSAPP_VERIFY_TOKEN":"test", "WHATSAPP_API_VERSION":""}, clear=True):
+            self.assertEqual(config().version, "v23.0")
+
     def test_valid_signature_and_tampering(self):
         raw = b'{"test":true}'
         sig = "sha256=" + hmac.new(CFG.secret.encode(), raw, hashlib.sha256).hexdigest()

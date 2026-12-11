@@ -35,6 +35,10 @@ test number, not your own recipient number. The access token must have messaging
 permission for the test sender. Temporary tokens expire; replace securely and
 restart the worker. The verification token must match in both Meta and .env.
 
+Before starting the worker, run `python whatsapp_protocol.py` from backend.
+It reports missing/invalid variable names without revealing values, contacting
+Meta, or connecting to the database.
+
 ## 2. Local setup
 
 From project root, stop any old backend/AI processes, pull the changes. In the

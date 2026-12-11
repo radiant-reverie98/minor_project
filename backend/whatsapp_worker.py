@@ -162,9 +162,13 @@ def process_outbox(db, cfg, client):
     return True
 
 def main():
+    from pathlib import Path
     from dotenv import load_dotenv
-    load_dotenv()
-    cfg = config()
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+    try:
+        cfg = config()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     if not cfg:
         raise SystemExit("Set WHATSAPP_DEVELOPMENT_MODE=true for the shared test recipient.")
     from database import SessionLocal

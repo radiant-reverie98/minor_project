@@ -41,20 +41,36 @@ class Config:
 
 def enabled():
     # Shared-number impersonation is deliberately development-only.
-    return os.getenv("WHATSAPP_DEVELOPMENT_MODE", "").lower() == "true"
+    return os.getenv("WHATSAPP_DEVELOPMENT_MODE", "").strip().lower() == "true"
 
 def config():
     if not enabled():
         return None
-    c = Config(phone(os.getenv("WHATSAPP_TEST_RECIPIENT")),
-               os.getenv("WHATSAPP_PHONE_NUMBER_ID", ""), os.getenv("WHATSAPP_ACCESS_TOKEN", ""),
-               os.getenv("WHATSAPP_APP_SECRET", ""), os.getenv("WHATSAPP_VERIFY_TOKEN", ""),
-               os.getenv("WHATSAPP_API_VERSION", "v23.0"),
-               os.getenv("WHATSAPP_REQUEST_TEMPLATE", ""), os.getenv("WHATSAPP_REMINDER_TEMPLATE", ""),
-               os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en_US"), os.getenv("WHATSAPP_BUSINESS_ACCOUNT_ID", "").strip())
-    if not all((c.recipient, c.phone_id.isdigit(), c.access_token, c.secret, c.verify_token,
-                re.fullmatch(r"v[0-9]+\.[0-9]+", c.version))):
-        raise ValueError("WhatsApp development configuration is incomplete.")
+    def value(key, default=""):
+        return os.getenv(key, "").strip() or default
+
+    c = Config(phone(value("WHATSAPP_TEST_RECIPIENT")),
+               value("WHATSAPP_PHONE_NUMBER_ID"), value("WHATSAPP_ACCESS_TOKEN"),
+               value("WHATSAPP_APP_SECRET"), value("WHATSAPP_VERIFY_TOKEN"),
+               value("WHATSAPP_API_VERSION", "v23.0"),
+               value("WHATSAPP_REQUEST_TEMPLATE"), value("WHATSAPP_REMINDER_TEMPLATE"),
+               value("WHATSAPP_TEMPLATE_LANGUAGE", "en_US"), value("WHATSAPP_BUSINESS_ACCOUNT_ID"))
+    errors = []
+    if not c.recipient:
+        errors.append("WHATSAPP_TEST_RECIPIENT (personal number with country code, digits only apart from optional +)")
+    if not re.fullmatch(r"[0-9]+", c.phone_id):
+        errors.append("WHATSAPP_PHONE_NUMBER_ID (Meta numeric ID, not the phone number)")
+    for key, val in (("WHATSAPP_ACCESS_TOKEN", c.access_token),
+                     ("WHATSAPP_APP_SECRET", c.secret),
+                     ("WHATSAPP_VERIFY_TOKEN", c.verify_token)):
+        if not val:
+            errors.append(key + " (missing or empty)")
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+", c.version):
+        errors.append("WHATSAPP_API_VERSION (e.g. v23.0)")
+    if c.business_id and not re.fullmatch(r"[0-9]+", c.business_id):
+        errors.append("WHATSAPP_BUSINESS_ACCOUNT_ID (numeric Messaging Account ID)")
+    if errors:
+        raise ValueError("WhatsApp configuration issues:\n- " + "\n- ".join(errors))
     return c
 
 def signature_ok(raw, signature, secret):
@@ -192,3 +208,18 @@ def send_message(cfg, message, client):
     except (ValueError, KeyError, TypeError, IndexError):
         return "uncertain", None, "missing_provider_message_id"
     return "sent", mid, None
+
+
+if __name__ == "__main__":
+    # Standalone config check: no database connection, network or secret output.
+    from pathlib import Path
+    from dotenv import load_dotenv
+    path = Path(__file__).resolve().parent / ".env"
+    load_dotenv(path)
+    if not enabled():
+        raise SystemExit("Set WHATSAPP_DEVELOPMENT_MODE=true in backend/.env.")
+    try:
+        config()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    print("WhatsApp configuration format is valid. Credentials have not been verified with Meta.")
