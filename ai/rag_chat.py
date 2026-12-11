@@ -3,7 +3,7 @@ import json
 import os
 import re
 from functools import lru_cache
-from staff_directory import role_request, directory_answer
+from staff_directory import role_request, directory_lookup
 from agent_tools import document_text, research_requested, roadmap_requested, opportunities_requested, fetch_papers, clean_text, appointment_management_requested
 
 from chat_policy import (
@@ -177,10 +177,21 @@ def respond(question, chat_history=None, preferences=None, attachment=None):
     if requested_role:
         role, department = requested_role
         try:
-            answer = directory_answer(get_vector_store(), role, department, has_secret)
+            answer, person = directory_lookup(get_vector_store(), role, department, has_secret)
         except Exception:
-            answer = "I couldn't access the university directory right now. Please try again shortly."
-        return {**result("faculty_info", answer), "activity": ["knowledge_search"]}
+            answer, person = "I couldn't access the university directory right now. Please try again shortly.", None
+        output = {**result("booking" if person and booking_request(question) else "faculty_info", answer), "activity": ["knowledge_search"]}
+        if person:
+            output["directory_person"] = person
+        return output
+
+    # A recent directory lookup plus an explicit referential booking request
+    # is sufficient to open the read-only booking flow, even if a model would
+    # misclassify the follow-up. The backend resolves the stored identity.
+    prior_user = next((entry["content"] for entry in reversed(history) if entry["role"] == "user"), "")
+    if (not attachment and role_request(prior_user) and booking_request(question)
+            and re.search(r"\b(?:him|her|them|his|their|that person|that officer|that professor)\b", question, re.I)):
+        return result("booking", "I can help you check that person's availability.")
 
     intent, query = classify(question, history)
     if intent == "blocked":

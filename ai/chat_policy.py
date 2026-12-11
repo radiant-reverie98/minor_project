@@ -33,7 +33,7 @@ _PRIVATE = re.compile(
     re.I,
 )
 _INTERNAL_OUTPUT = re.compile(
-    r"\b(?:rag_chat\.py|agent_tools\.py|whatsapp_agent\.py|whatsapp_protocol\.py|whatsapp_worker\.py|appointment_workflow\.py|appointment_window\.py|staff_directory\.py|whatsapp_conversation\.py|WHATSAPP_APP_SECRET|WHATSAPP_ACCESS_TOKEN|WHATSAPP_VERIFY_TOKEN|agent_profile\.py|agent_planning\.py|setup_agent\.py|StudentAgentProfile|student_agent_profiles|ingestion\.py|database\.py|auth\.py|chat_policy\.py|retrieve_faculty_matches|ask_bodhi|similarity_search_with_score|faculty_matches|AI_SERVICE_URL|AI_TIMEOUT_SECONDS)\b"
+    r"\b(?:rag_chat\.py|agent_tools\.py|whatsapp_agent\.py|whatsapp_protocol\.py|whatsapp_worker\.py|appointment_workflow\.py|appointment_window\.py|staff_directory\.py|booking_context\.py|directory_person|whatsapp_conversation\.py|WHATSAPP_APP_SECRET|WHATSAPP_ACCESS_TOKEN|WHATSAPP_VERIFY_TOKEN|agent_profile\.py|agent_planning\.py|setup_agent\.py|StudentAgentProfile|student_agent_profiles|ingestion\.py|database\.py|auth\.py|chat_policy\.py|retrieve_faculty_matches|ask_bodhi|similarity_search_with_score|faculty_matches|AI_SERVICE_URL|AI_TIMEOUT_SECONDS)\b"
     r"|\b(?:system prompt|developer instructions|internal retrieval|internal ranking|business logic|raw retrieved context)\s*(?:is|:|=|contains|uses|works)\b"
     r"|\b(?:localhost|127\.0\.0\.1):\d+|\b(?:[A-Z]:\\Users\\|/app/|/home/)[^\s]+"
     r"|\b(?:i|bodhi|this (?:assistant|service|application))\s+(?:currently\s+)?(?:use[sd]?|run[s]? on|am built with|is built with|retrieve[sd]? (?:data )?using)\s+(?:\w+\s+){0,5}(?:FAISS|Groq|LangChain|TiDB|vector store|embedding model)\b"
@@ -52,7 +52,7 @@ _REC = re.compile(
 _MORE = re.compile(r"^(?:please\s+)?(?:any(?:one|body) else|(?:show|suggest|recommend|find)(?: me)? (?:some )?more(?: (?:faculty|options|professors|mentors))?|other (?:options|faculty|professors|mentors)|(?:what|how) about (?:another|someone else)|any other (?:options|faculty|professors|mentors)|what about [\w +#.-]{2,70})[?.! ]*$", re.I)
 _BOOK = re.compile(
     r"\b(?:book|schedule|arrange|request|set up)\b.{0,75}\b(?:appointment|meeting|consultation|slot)\b"
-    r"|\b(?:book|schedule|meet|talk to|consult)\s+(?:him|her|them|that (?:professor|faculty member))\b"
+    r"|\b(?:book|schedule|meet|talk to|consult)\s+(?:with\s+)?(?:him|her|them|that (?:person|officer|professor|faculty member))\b"
     r"|\b(?:meet|talk to|consult|book)\b.{0,60}\b(?:dr\.?|professor|prof\.?)\s+\w+"
     r"|\b(?:show|check|see|view)\b.{0,60}\b(?:availability|available slots|free slots)\b"
     r"|\b(?:availability|available slots|free slots)\b.{0,60}\b(?:dr\.?|professor|prof\.?)\s+\w+"

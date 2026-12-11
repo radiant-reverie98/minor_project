@@ -13,6 +13,7 @@ from agent_profile import load_profile
 from agent_planning import scheduling_window, filter_slots, appointment_query_requested
 from routers.agent import appointment_notices
 from bodhi_contract import NO_MATCH, match_active_faculty, validate_payload
+from booking_context import resolve_booking_target, validated_directory_person, unavailable_directory_answer
 from database import get_db
 from dependencies import require_student
 from models import Appointment, AvailabilitySlot, ChatHistory, ChatMessage, Faculty
@@ -83,81 +84,12 @@ def get_owned_chat(db: Session, chat_id: int, student_id: int) -> ChatHistory:
     return chat
 
 
-def normalize_name(value: str) -> str:
-    value = re.sub(r"^(dr|prof|professor)\.?\s*", "", value.strip().lower())
-    return re.sub(r"[^a-z0-9]", "", value)
-
-
 def latest_recommendations(messages):
     for message in reversed(messages):
         if message.role == "assistant":
             metadata = message.message_metadata or {}
             return (metadata.get("faculty_recommendations") or []) if metadata.get("intent") in {"faculty_recommendation", "booking"} else []
     return []
-
-
-def latest_booking_faculty(messages):
-    for message in reversed(messages):
-        if message.role == "assistant":
-            faculty = (message.message_metadata or {}).get("faculty_booking")
-            return faculty.get("id") if faculty else None
-    return None
-
-
-def latest_assistant_text(messages):
-    for message in reversed(messages):
-        if message.role == "assistant":
-            return message.content or ""
-    return ""
-
-
-def resolve_pronoun_target(assistant_text, faculty_rows):
-    # If a reply lists several faculty, resolve "him" using the uniquely
-    # named faculty in its final recommendation sentence.
-    sentences = re.split(r"(?<=[.!?])\s+", assistant_text.strip())
-    if not sentences:
-        return None
-    matches = [
-        person for person in faculty_rows
-        if normalize_name(person.name) in normalize_name(sentences[-1])
-    ]
-    return matches[0] if len(matches) == 1 else None
-
-
-def resolve_booking_faculty(content, recommendations, faculty_rows, previous_booking_id=None, previous_assistant_text=''):
-    normalized_content = normalize_name(content)
-    named = [
-        person for person in faculty_rows
-        if normalize_name(person.name) in normalized_content
-    ]
-    if len(named) == 1:
-        return named[0]
-    if len(named) > 1:
-        return None
-
-    if previous_booking_id and (
-        re.search(r"\b(him|her|them|his|their|that faculty member|that professor)\b", content.lower())
-        or re.search(r"\b(first|second|third|1st|2nd|3rd)\s+slot\b", content.lower())
-        or re.search(r"\b(availability|available slots|free slots)\b", content.lower())
-    ):
-        previous = next((p for p in faculty_rows if p.id == previous_booking_id), None)
-        if previous:
-            return previous
-
-
-    if re.search(r"\b(him|her|them|his|their)\b", content.lower()):
-        target = resolve_pronoun_target(previous_assistant_text, faculty_rows)
-        if target:
-            return target
-
-    # Resolve conversational references such as "book him" from the last
-    # recommendation card, using its database ID rather than guessing a name.
-    if re.search(r"\b(him|her|them|that teacher|that professor|the recommended)\b", content.lower()):
-        recommended_ids = [item.get("id") for item in recommendations if item.get("id")]
-        if len(recommended_ids) == 1:
-            return next((p for p in faculty_rows if p.id == recommended_ids[0]), None)
-
-    return None
 
 
 def faculty_card(person):
@@ -372,18 +304,19 @@ def send_chat_message(
 
         faculty_rows = db.query(Faculty).filter(Faculty.is_active.is_(True)).all()
         recommendations = latest_recommendations(previous_messages)
-        faculty = resolve_booking_faculty(
-            content, recommendations, faculty_rows,
-            latest_booking_faculty(previous_messages), latest_assistant_text(previous_messages)
-        )
+        faculty, directory_person = resolve_booking_target(content, faculty_rows, previous_messages, payload.get("directory_person"))
 
         if faculty is None:
-            if len(recommendations) > 1 and not re.search(r"\b(dr\.?|professor|prof\.)\b", content.lower()):
+            if directory_person:
+                answer = unavailable_directory_answer(directory_person)
+            elif len(recommendations) > 1 and not re.search(r"\b(dr\.?|professor|prof\.)\b", content.lower()):
                 answer = "Which faculty member would you like to book with? Please mention their name or choose one of the recommended faculty cards."
             else:
                 answer = "I couldn't match that name to an active faculty account. Please check the faculty member's name or choose them from the recommended faculty cards."
             metadata = {"intent": "booking"}
-            if recommendations:
+            if directory_person:
+                metadata["directory_person"] = directory_person
+            elif recommendations:
                 metadata["faculty_recommendations"] = recommendations
         else:
             now = datetime.now(ZoneInfo("Asia/Kolkata"))
@@ -405,6 +338,8 @@ def send_chat_message(
                 "intent": "booking",
                 "faculty_booking": faculty_card(faculty),
             }
+            if directory_person:
+                metadata["directory_person"] = directory_person
             slot_match = re.search(r"\b(first|second|third|1st|2nd|3rd)\s+slot\b", content.lower())
             if window_error:
                 answer = window_error
@@ -447,6 +382,10 @@ def send_chat_message(
     # Only the authenticated backend resolves real faculty and reads availability.
     # Agent workflows cannot insert, reserve, cancel or confirm any appointment.
     metadata = {"intent": intent}
+    if intent == "faculty_info" and not message_data.attachment:
+        person = validated_directory_person(payload.get("directory_person"))
+        if person:
+            metadata["directory_person"] = person
     if intent == "faculty_recommendation" and not message_data.attachment:
         faculty_rows = db.query(Faculty).filter(Faculty.is_active.is_(True)).all() if rag_matches else []
         recommendations = match_active_faculty(rag_matches, faculty_rows)

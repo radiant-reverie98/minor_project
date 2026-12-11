@@ -24,6 +24,15 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json(), {"session_id": "123", "intent": "conversation", "answer": "Hello!", "faculty_matches": []})
 
+    def test_directory_identity_survives_api_serialization(self):
+        response_data = {"intent":"faculty_info", "answer":"Dr. Test Rao is listed as the TPO.",
+                         "faculty_matches":[], "directory_person":{"name":"Dr. Test Rao","role":"tpo",
+                         "office":"Administrative Block, Room 112","ambiguous":False}}
+        with patch.dict(os.environ, {"AI_SERVICE_TOKEN":"test-service-token"}), patch.object(api,"respond",return_value=response_data):
+            response = self.client.post("/chat",json=self.payload,headers=self.headers)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()["directory_person"],response_data["directory_person"])
+
     def test_provider_errors_are_generic(self):
         with patch.dict(os.environ, {"AI_SERVICE_TOKEN": "test-service-token"}), patch.object(api, "respond", side_effect=RuntimeError("private-provider-error-secret")):
             response = self.client.post("/chat", json=self.payload, headers=self.headers)

@@ -85,9 +85,9 @@ def documents(store):
         if hasattr(doc, "page_content") and isinstance(doc.page_content, str):
             yield doc
 
-def directory_answer(store, role, department, has_secret):
+def directory_lookup(store, role, department, has_secret):
     if role == "hod" and not department:
-        return "Which department's Head would you like to contact?"
+        return "Which department's Head would you like to contact?", None
     matches = set()
     heads = {}
     offices = {}
@@ -142,15 +142,20 @@ def directory_answer(store, role, department, has_secret):
             answer = f"{prefix}{name} is listed as the Head of {target}.{office}"
             if ambiguous:
                 answer += " I couldn't verify a separate Chemical Engineering department in the directory."
-            return answer + " You can look up this faculty member by name to request a consultation."
-        return f"I couldn't verify the Head of {target} in our university directory. If you have their name, I can help you find their faculty profile."
+            person = {"name": name, "role": role, "department": target, "office": next(iter(locations)) if len(locations) == 1 else None, "ambiguous": ambiguous}
+            return answer, person
+        return f"I couldn't verify the Head of {target} in our university directory. If you have their name, I can help you find their faculty profile.", None
     label = {"tpo": "Training and Placement Officer", "assistant_tpo": "Assistant Training and Placement Officer", "admissions": "Admissions Cell officer"}[role]
     names = {name for name,_ in matches}
     if len(names) == 1:
         name = next(iter(names))
         locations = {office for _,office in matches if office}
         office = f" Their listed office is {next(iter(locations))}." if len(locations) == 1 else ""
-        return f"{name} is listed as the {label}.{office}"
+        return f"{name} is listed as the {label}.{office}", {"name": name, "role": role, "office": next(iter(locations)) if len(locations) == 1 else None, "ambiguous": False}
     if role == "admissions":
-        return "I can help with admissions, but I couldn't verify the name of an Admissions Cell officer in the university directory. Are you asking about eligibility, application documents, fees, or an admission-related issue?"
-    return f"I couldn't verify the current {label} in the university directory. The Training and Placement Cell is the appropriate office for placement enquiries."
+        return "I can help with admissions, but I couldn't verify the name of an Admissions Cell officer in the university directory. Are you asking about eligibility, application documents, fees, or an admission-related issue?", None
+    return f"I couldn't verify the current {label} in the university directory. The Training and Placement Cell is the appropriate office for placement enquiries.", None
+
+
+def directory_answer(store, role, department, has_secret):
+    return directory_lookup(store, role, department, has_secret)[0]

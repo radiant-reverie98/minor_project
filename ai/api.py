@@ -55,11 +55,19 @@ class ChatRequest(BaseModel):
 class FacultyMatch(BaseModel):
     name: str = Field(min_length=1, max_length=800)
 
+class DirectoryPerson(BaseModel):
+    name: str = Field(min_length=1, max_length=90)
+    role: Literal["tpo", "assistant_tpo", "hod", "admissions"]
+    department: str | None = Field(default=None, max_length=100)
+    office: str | None = Field(default=None, max_length=140)
+    ambiguous: bool = False
+
 class ChatResult(BaseModel):
     session_id: str
     intent: Literal["conversation", "university", "faculty_info", "faculty_recommendation", "booking", "roadmap", "research", "opportunities", "appointments", "blocked"]
     answer: str
     faculty_matches: list[FacultyMatch] = Field(default_factory=list, max_length=3)
+    directory_person: DirectoryPerson | None = None
     activity: list[str] | None = None
     papers: list[dict] | None = None
 

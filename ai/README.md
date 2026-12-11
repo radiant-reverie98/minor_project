@@ -154,3 +154,11 @@ placement guide, not similarity or academic rank to guess a role. Names and
 office locations are extracted without exposing personal email or phone data.
 If no named officer is verified, Bodhi says so. A new office or department
 request supersedes the previous conversation topic. No appointment is created.
+
+A verified directory person is passed as structured, public identity metadata
+to the authenticated backend. Follow-ups like "book a slot with her" use the
+immediately preceding assistant turn, and are resolved against a unique active
+faculty account before checking availability. An officer can be listed in the
+university directory without having a bookable account; in that case, Bodhi
+explains the limitation and gives the listed office if known. It never invents
+an account, assigns a different faculty member or submits the appointment.
