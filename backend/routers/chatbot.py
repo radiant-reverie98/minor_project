@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from bodhi_contract import NO_MATCH, match_active_faculty, validate_payload
 from database import get_db
 from dependencies import require_student
 from models import Appointment, AvailabilitySlot, ChatHistory, ChatMessage, Faculty
@@ -16,6 +17,7 @@ router = APIRouter(prefix="/api/student/chats", tags=["Student Chats"])
 
 AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://127.0.0.1:8001/chat")
 AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "90"))
+AI_SERVICE_TOKEN = os.getenv("AI_SERVICE_TOKEN", "")
 MAX_HISTORY_MESSAGES = 10
 
 
@@ -76,27 +78,11 @@ def normalize_name(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", value)
 
 
-def is_booking_request(content: str) -> bool:
-    text = content.lower()
-    return bool(
-        re.search(r"\b(book|schedule|arrange|set up|request)\b", text)
-        and re.search(r"\b(appointment|meeting|consultation|slot)\b", text)
-        or re.search(r"\b(book|schedule)\s+(him|her|them|it)\b", text)
-        or re.search(r"\b(meet|talk to)\s+(him|her|them)\b", text)
-        or re.search(r"\b(show|check|see|view)\b.*\b(availability|available slots|free slots)\b", text)
-        or re.search(r"\b(first|second|third|1st|2nd|3rd)\s+slot\b", text)
-        or re.search(r"\b(availability|available slots|free slots)\b", text)
-        or re.search(r"\b(meet|talk to|consult)\b.*\b(dr\.?|professor|prof\.?)\b", text)
-    )
-
-
 def latest_recommendations(messages):
     for message in reversed(messages):
         if message.role == "assistant":
             metadata = message.message_metadata or {}
-            recommendations = metadata.get("faculty_recommendations") or []
-            if recommendations:
-                return recommendations
+            return (metadata.get("faculty_recommendations") or []) if metadata.get("intent") in {"faculty_recommendation", "booking"} else []
     return []
 
 
@@ -104,8 +90,7 @@ def latest_booking_faculty(messages):
     for message in reversed(messages):
         if message.role == "assistant":
             faculty = (message.message_metadata or {}).get("faculty_booking")
-            if faculty and faculty.get("id"):
-                return faculty["id"]
+            return faculty.get("id") if faculty else None
     return None
 
 
@@ -162,9 +147,6 @@ def resolve_booking_faculty(content, recommendations, faculty_rows, previous_boo
         if len(recommended_ids) == 1:
             return next((p for p in faculty_rows if p.id == recommended_ids[0]), None)
 
-    if len(recommendations) == 1:
-        recommendation_id = recommendations[0].get("id")
-        return next((p for p in faculty_rows if p.id == recommendation_id), None)
     return None
 
 
@@ -339,10 +321,40 @@ def send_chat_message(
     db.commit()
     db.refresh(user_message)
 
+    try:
+        with httpx.Client(timeout=AI_TIMEOUT_SECONDS) as client:
+            ai_response = client.post(
+                AI_SERVICE_URL,
+                headers={"X-AI-Service-Token": AI_SERVICE_TOKEN} if AI_SERVICE_TOKEN else {},
+                json={
+                    "session_id": str(chat.id),
+                    "question": content,
+                    "chat_history": history,
+                },
+            )
+            ai_response.raise_for_status()
+            payload = ai_response.json()
+            intent, answer, rag_matches = validate_payload(payload)
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Bodhi took too long to respond. Your message was saved; please try again.",
+        )
+    except httpx.HTTPStatusError:
+        raise HTTPException(
+            status_code=502,
+            detail="Bodhi is temporarily unavailable. Your message was saved; please try again.",
+        )
+    except (httpx.HTTPError, ValueError, KeyError):
+        raise HTTPException(
+            status_code=502,
+            detail="Could not get a response from Bodhi. Your message was saved; please try again.",
+        )
+
     # Handle appointment intent in the application backend, not through RAG.
     # This keeps faculty identity and booking actions tied to real DB records.
-    if is_booking_request(content):
-        import re
+    if intent == "booking":
 
         faculty_rows = db.query(Faculty).filter(Faculty.is_active.is_(True)).all()
         recommendations = latest_recommendations(previous_messages)
@@ -356,7 +368,9 @@ def send_chat_message(
                 answer = "Which faculty member would you like to book with? Please mention their name or choose one of the recommended faculty cards."
             else:
                 answer = "I couldn't match that name to an active faculty account. Please check the faculty member's name or choose them from the recommended faculty cards."
-            metadata = {"faculty_recommendations": recommendations}
+            metadata = {"intent": "booking"}
+            if recommendations:
+                metadata["faculty_recommendations"] = recommendations
         else:
             from_date = date.today()
             to_date = from_date + timedelta(days=30)
@@ -372,8 +386,8 @@ def send_chat_message(
             ).all()
 
             metadata = {
+                "intent": "booking",
                 "faculty_booking": faculty_card(faculty),
-                "faculty_recommendations": recommendations,
             }
             slot_match = re.search(r"\b(first|second|third|1st|2nd|3rd)\s+slot\b", content.lower())
             if slots and slot_match:
@@ -411,84 +425,22 @@ def send_chat_message(
         db.refresh(assistant_message)
         return {"user_message": user_message, "assistant_message": assistant_message}
 
-    try:
-        with httpx.Client(timeout=AI_TIMEOUT_SECONDS) as client:
-            ai_response = client.post(
-                AI_SERVICE_URL,
-                json={
-                    "session_id": str(chat.id),
-                    "question": content,
-                    "chat_history": history,
-                },
-            )
-            ai_response.raise_for_status()
-            payload = ai_response.json()
-            answer = payload.get("answer")
-
-        if not isinstance(answer, str) or not answer.strip():
-            raise ValueError("AI service returned an empty or invalid answer")
-
-    except httpx.TimeoutException:
-        raise HTTPException(
-            status_code=504,
-            detail="Bodhi took too long to respond. Your message was saved; please try again.",
-        )
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"AI service returned an error ({exc.response.status_code}). Your message was saved.",
-        )
-    except (httpx.HTTPError, ValueError, KeyError):
-        raise HTTPException(
-            status_code=502,
-            detail="Could not get a response from Bodhi. Your message was saved; please try again.",
-        )
-
-    # Map FAISS-retrieved faculty JSON profiles to active faculty accounts.
-    import re
-    rag_matches = payload.get("faculty_matches") or []
-    faculty_rows = db.query(Faculty).filter(Faculty.is_active.is_(True)).all()
-    by_name = {
-        re.sub(r"[^a-z0-9]", "", person.name.lower()): person
-        for person in faculty_rows
-    }
-    recommendations = []
-    for match in rag_matches:
-        person = by_name.get(re.sub(r"[^a-z0-9]", "", str(match.get("name", "")).lower()))
-        if person and float(match.get("distance", 99)) <= 1.8:
-            recommendations.append({
-                "id": person.id,
-                "name": person.name,
-                "department": person.department,
-                "designation": person.designation,
-                "expertise": person.expertise,
-                "match_score": round(1 / (1 + max(0, float(match.get("distance", 99)))), 3),
-            })
-    # If FAISS has no matching faculty profile, fall back to explicit expertise keywords.
-    if not recommendations:
-        terms = set(re.findall(r"[a-zA-Z0-9+#.]{2,}", content.lower()))
-        terms -= {"the", "and", "for", "with", "from", "can", "who", "help", "guide",
-                  "please", "about", "need", "want", "how", "what", "me"}
-        ranked = []
-        for person in faculty_rows:
-            profile = " ".join(filter(None, [
-                person.expertise, person.department, person.designation, person.bio
-            ])).lower()
-            overlap = terms & set(re.findall(r"[a-zA-Z0-9+#.]{2,}", profile))
-            if overlap:
-                ranked.append((len(overlap) / max(1, len(terms)), person))
-        ranked.sort(key=lambda item: (-item[0], item[1].name.lower()))
-        recommendations = [{
-            "id": person.id, "name": person.name, "department": person.department,
-            "designation": person.designation, "expertise": person.expertise,
-            "match_score": round(score, 3),
-        } for score, person in ranked[:3]]
+    # Only an explicit recommendation intent can produce recommendation cards.
+    # No keyword fallback for ordinary conversation, no raw RAG profiles/scores.
+    metadata = {"intent": intent}
+    if intent == "faculty_recommendation":
+        faculty_rows = db.query(Faculty).filter(Faculty.is_active.is_(True)).all() if rag_matches else []
+        recommendations = match_active_faculty(rag_matches, faculty_rows)
+        if recommendations:
+            metadata["faculty_recommendations"] = recommendations
+        else:
+            answer = NO_MATCH
 
     assistant_message = ChatMessage(
         chat_id=chat.id,
         role="assistant",
         content=answer.strip(),
-        message_metadata={"faculty_recommendations": recommendations},
+        message_metadata=metadata,
     )
     db.add(assistant_message)
     chat.updated_at = datetime.utcnow()
@@ -504,3 +456,4 @@ def send_chat_message(
         "user_message": user_message,
         "assistant_message": assistant_message,
     }
+

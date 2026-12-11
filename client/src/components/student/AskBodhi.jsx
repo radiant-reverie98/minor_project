@@ -530,11 +530,10 @@ export default function AskBodhi() {
                         </code>
                       ),
                       pre: ({ children }) => <pre className="my-2 p-3 rounded-lg bg-slate-900 text-slate-100 overflow-x-auto text-xs">{children}</pre>,
-                      a: ({ children, href }) => (
-                        <a href={href} target="_blank" rel="noreferrer" className="text-blue-700 underline break-all">
-                          {children}
-                        </a>
-                      ),
+                      // Model output is untrusted. Never load remote images or
+                      // navigate to model-generated URLs from chat messages.
+                      img: () => null,
+                      a: ({ children }) => <span>{children}</span>,
                       table: ({ children }) => (
                         <div className="my-2 overflow-x-auto">
                           <table className="min-w-full border-collapse text-left text-xs">{children}</table>
@@ -586,12 +585,12 @@ export default function AskBodhi() {
                 </div>
               )}
 
-              {(msg.metadata?.faculty_recommendations?.length > 0 || msg.metadata?.facultySuggestion) && (
+              {(['faculty_recommendation', 'booking'].includes(msg.metadata?.intent) && msg.metadata?.faculty_recommendations?.length > 0) && (
                 <div className="mt-3 space-y-2">
                   <div className="flex items-center gap-2 text-blue-900 font-bold text-xs">
                     <UserCheck className="w-4 h-4" /> Recommended Faculty
                   </div>
-                  {(msg.metadata.faculty_recommendations || [msg.metadata.facultySuggestion]).map((person) => (
+                  {msg.metadata.faculty_recommendations.map((person) => (
                     <div key={person.id || person.name} className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs">
                       <div className="flex items-start justify-between gap-3">
                         <div>
@@ -616,7 +615,7 @@ export default function AskBodhi() {
         {loading && (
           <div className="flex items-center gap-2 text-sm text-slate-500">
             <Loader2 className="w-4 h-4 animate-spin" />
-            Bodhi is searching the university knowledge base...
+            Bodhi is thinking...
           </div>
         )}
 
