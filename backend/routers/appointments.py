@@ -1,4 +1,3 @@
-from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -7,7 +6,9 @@ from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
 from dependencies import require_faculty, require_student
-from models import Appointment, AvailabilitySlot, ChatHistory, Faculty, Student
+from models import Appointment, ChatHistory
+from appointment_workflow import (lock_faculty, get_locked, check_slot, register_request,
+    faculty_decision, student_decision, cancel, commit, proposal_map)
 
 router = APIRouter(prefix="/api/appointments", tags=["Appointments"])
 
@@ -25,7 +26,7 @@ class StatusUpdate(BaseModel):
     meeting_link: str | None = Field(default=None, max_length=500)
 
 
-def serialize(appt):
+def serialize(appt, proposal=None):
     slot = appt.slot
     return {
         "id": appt.id, "student_id": appt.student_id,
@@ -39,6 +40,7 @@ def serialize(appt):
         "end_time": slot.end_time.strftime("%H:%M"),
         "topic": appt.topic, "description": appt.description,
         "status": appt.status, "meeting_link": appt.meeting_link,
+        "proposal": proposal,
         "created_at": appt.created_at.isoformat() if appt.created_at else None,
     }
 
@@ -59,7 +61,8 @@ def my_appointments(
     rows = appointment_query(db).filter(
         Appointment.student_id == current_user["user_id"]
     ).order_by(Appointment.created_at.desc()).all()
-    return [serialize(row) for row in rows]
+    proposals = proposal_map(db, rows)
+    return [serialize(row, proposals.get(row.id)) for row in rows]
 
 
 @router.get("/faculty")
@@ -70,7 +73,8 @@ def faculty_appointments(
     rows = appointment_query(db).filter(
         Appointment.faculty_id == current_user["user_id"]
     ).order_by(Appointment.created_at.desc()).all()
-    return [serialize(row) for row in rows]
+    proposals = proposal_map(db, rows)
+    return [serialize(row, proposals.get(row.id)) for row in rows]
 
 
 @router.post("/", status_code=201)
@@ -79,24 +83,7 @@ def book_appointment(
     current_user: dict = Depends(require_student),
     db: Session = Depends(get_db),
 ):
-    faculty = db.query(Faculty).filter(
-        Faculty.id == data.faculty_id, Faculty.is_active.is_(True)
-    ).first()
-    if not faculty:
-        raise HTTPException(404, "Faculty member not found.")
-    slot = db.query(AvailabilitySlot).filter(
-        AvailabilitySlot.id == data.slot_id,
-        AvailabilitySlot.faculty_id == data.faculty_id,
-        AvailabilitySlot.is_available.is_(True),
-        AvailabilitySlot.slot_date >= date.today(),
-    ).first()
-    if not slot:
-        raise HTTPException(409, "This slot is no longer available.")
-    if db.query(Appointment).filter(
-        Appointment.slot_id == slot.id,
-        Appointment.status.in_(["pending", "confirmed", "completed"]),
-    ).first():
-        raise HTTPException(409, "This slot has already been booked.")
+    lock_faculty(db, data.faculty_id)
     if data.chat_id:
         chat = db.query(ChatHistory).filter(
             ChatHistory.id == data.chat_id,
@@ -111,12 +98,15 @@ def book_appointment(
         topic=data.topic.strip(), description=data.description,
         status="pending",
     )
+    check_slot(db, appt, data.slot_id)
     db.add(appt)
     try:
-        db.commit()
+        db.flush()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "This slot was just booked by someone else.")
+        raise HTTPException(409, "This slot was just booked by someone else.") from None
+    register_request(db, appt)
+    commit(db)
     db.refresh(appt)
     return serialize(appointment_query(db).filter(Appointment.id == appt.id).first())
 
@@ -138,25 +128,11 @@ def faculty_update_status(
     current_user: dict = Depends(require_faculty),
     db: Session = Depends(get_db),
 ):
-    appt = db.query(Appointment).filter(
-        Appointment.id == appointment_id,
-        Appointment.faculty_id == current_user["user_id"],
-    ).first()
-    if not appt:
-        raise HTTPException(404, "Appointment not found.")
-    if data.status not in ("confirmed", "rejected", "completed"):
-        raise HTTPException(422, "Faculty can confirm, reject, or complete an appointment.")
-    if data.status == "confirmed" and appt.status != "pending":
-        raise HTTPException(409, "Only pending requests can be confirmed.")
-    if data.status == "rejected" and appt.status != "pending":
-        raise HTTPException(409, "Only pending requests can be rejected.")
-    if data.status == "completed" and appt.status != "confirmed":
-        raise HTTPException(409, "Only confirmed appointments can be completed.")
-    appt.status = data.status
-    if data.meeting_link is not None:
-        appt.meeting_link = data.meeting_link
-    db.commit()
-    return serialize(appointment_query(db).filter(Appointment.id == appt.id).first())
+    appt = get_locked(db, appointment_id, faculty_id=current_user["user_id"])
+    faculty_decision(db, appt, data.status, data.meeting_link)
+    commit(db)
+    row = appointment_query(db).filter(Appointment.id == appt.id).first()
+    return serialize(row, proposal_map(db, [row]).get(row.id))
 
 
 @router.patch("/{appointment_id}/cancel")
@@ -165,14 +141,25 @@ def cancel_appointment(
     current_user: dict = Depends(require_student),
     db: Session = Depends(get_db),
 ):
-    appt = db.query(Appointment).filter(
-        Appointment.id == appointment_id,
-        Appointment.student_id == current_user["user_id"],
-    ).first()
-    if not appt:
-        raise HTTPException(404, "Appointment not found.")
-    if appt.status not in ("pending", "confirmed"):
-        raise HTTPException(409, "This appointment can no longer be cancelled.")
-    appt.status = "cancelled"
-    db.commit()
+    appt = get_locked(db, appointment_id, student_id=current_user["user_id"])
+    cancel(db, appt)
+    commit(db)
     return {"message": "Appointment cancelled."}
+
+
+class ProposalDecision(BaseModel):
+    revision: int = Field(gt=0)
+    accept: bool
+
+
+@router.patch("/{appointment_id}/proposal")
+def respond_to_proposal(
+    appointment_id: int,
+    data: ProposalDecision,
+    current_user: dict = Depends(require_student),
+    db: Session = Depends(get_db),
+):
+    appt = get_locked(db, appointment_id, student_id=current_user["user_id"])
+    student_decision(db, appt, data.revision, data.accept)
+    commit(db)
+    return {"message": "Proposal accepted." if data.accept else "Proposal declined."}

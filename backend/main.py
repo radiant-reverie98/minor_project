@@ -5,6 +5,7 @@ from routers.chatbot import router as chatbot_router
 from routers.faculty import router as faculty_router
 from routers.appointments import router as appointments_router
 from routers.agent import router as agent_router
+from routers.whatsapp import router as whatsapp_router
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -23,6 +24,7 @@ app.include_router(chatbot_router)
 app.include_router(faculty_router)
 app.include_router(appointments_router)
 app.include_router(agent_router)
+app.include_router(whatsapp_router)
 
 # Allow the React frontend to communicate with the backend.
 app.add_middleware(

@@ -7,6 +7,7 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from database import get_db
+from appointment_workflow import lock_faculty
 from dependencies import require_faculty, require_student
 from models import Appointment, AvailabilitySlot, Faculty
 
@@ -128,12 +129,13 @@ def create_slot(
         raise HTTPException(422, "Availability cannot be added in the past.")
     if end <= start:
         raise HTTPException(422, "End time must be later than start time.")
+    lock_faculty(db, current_user["user_id"])
     overlap = db.query(AvailabilitySlot).filter(
         AvailabilitySlot.faculty_id == current_user["user_id"],
         AvailabilitySlot.slot_date == data.slot_date,
         AvailabilitySlot.start_time < end,
         AvailabilitySlot.end_time > start,
-    ).first()
+    ).with_for_update().first()
     if overlap:
         raise HTTPException(409, "This time overlaps an existing slot.")
     slot = AvailabilitySlot(
@@ -153,16 +155,17 @@ def update_slot(
     current_user: dict = Depends(require_faculty),
     db: Session = Depends(get_db),
 ):
+    lock_faculty(db, current_user["user_id"])
     slot = db.query(AvailabilitySlot).filter(
         AvailabilitySlot.id == slot_id,
         AvailabilitySlot.faculty_id == current_user["user_id"],
-    ).first()
+    ).with_for_update().populate_existing().first()
     if not slot:
         raise HTTPException(404, "Availability slot not found.")
     if not data.is_available and db.query(Appointment).filter(
         Appointment.slot_id == slot.id,
         Appointment.status.in_(["pending", "confirmed", "completed"]),
-    ).first():
+    ).with_for_update().first():
         raise HTTPException(409, "A booked slot cannot be blocked.")
     slot.is_available = data.is_available
     db.commit()

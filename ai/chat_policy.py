@@ -33,7 +33,7 @@ _PRIVATE = re.compile(
     re.I,
 )
 _INTERNAL_OUTPUT = re.compile(
-    r"\b(?:rag_chat\.py|agent_tools\.py|agent_profile\.py|agent_planning\.py|setup_agent\.py|StudentAgentProfile|student_agent_profiles|ingestion\.py|database\.py|auth\.py|chat_policy\.py|retrieve_faculty_matches|ask_bodhi|similarity_search_with_score|faculty_matches|AI_SERVICE_URL|AI_TIMEOUT_SECONDS)\b"
+    r"\b(?:rag_chat\.py|agent_tools\.py|whatsapp_agent\.py|whatsapp_protocol\.py|whatsapp_worker\.py|appointment_workflow\.py|appointment_window\.py|WHATSAPP_APP_SECRET|WHATSAPP_ACCESS_TOKEN|WHATSAPP_VERIFY_TOKEN|agent_profile\.py|agent_planning\.py|setup_agent\.py|StudentAgentProfile|student_agent_profiles|ingestion\.py|database\.py|auth\.py|chat_policy\.py|retrieve_faculty_matches|ask_bodhi|similarity_search_with_score|faculty_matches|AI_SERVICE_URL|AI_TIMEOUT_SECONDS)\b"
     r"|\b(?:system prompt|developer instructions|internal retrieval|internal ranking|business logic|raw retrieved context)\s*(?:is|:|=|contains|uses|works)\b"
     r"|\b(?:localhost|127\.0\.0\.1):\d+|\b(?:[A-Z]:\\Users\\|/app/|/home/)[^\s]+"
     r"|\b(?:i|bodhi|this (?:assistant|service|application))\s+(?:currently\s+)?(?:use[sd]?|run[s]? on|am built with|is built with|retrieve[sd]? (?:data )?using)\s+(?:\w+\s+){0,5}(?:FAISS|Groq|LangChain|TiDB|vector store|embedding model)\b"

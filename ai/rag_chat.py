@@ -55,7 +55,8 @@ def get_vector_store():
 def known_secrets():
     return tuple(os.getenv(key, "") for key in (
         "GROQ_API_KEY", "JWT_SECRET_KEY", "MYSQL_PASSWORD", "AI_SERVICE_TOKEN",
-        "DATABASE_URL", "MYSQL_USER",
+        "DATABASE_URL", "MYSQL_USER", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_APP_SECRET",
+        "WHATSAPP_VERIFY_TOKEN", "SMTP_PASSWORD",
     ))
 
 def has_secret(text):

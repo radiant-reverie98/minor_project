@@ -2,6 +2,7 @@ import hmac
 import ipaddress
 import logging
 import os
+from datetime import date
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -11,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from rag_chat import respond
+from appointment_window import extract
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -82,3 +84,16 @@ def chat(request: ChatRequest):
 def home():
     return {"message": "Bodhi AI API is running"}
 
+
+
+class AppointmentWindowRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    today: date
+
+@app.post("/appointment-window", dependencies=[Depends(require_service_access)])
+def appointment_window(request: AppointmentWindowRequest):
+    try:
+        return extract(request.question, request.today)
+    except Exception:
+        logger.warning("Appointment window extraction failed")
+        raise HTTPException(503, "Could not interpret the requested time.") from None

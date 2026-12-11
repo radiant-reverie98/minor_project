@@ -337,3 +337,45 @@ class StudentAgentProfile(Base):
     enabled = Column(Boolean, nullable=False, server_default=text("0"))
     opportunities_enabled = Column(Boolean, nullable=False, server_default=text("0"))
     preferences = Column(JSON, nullable=False, default=dict)
+
+
+class WhatsAppWorkflow(Base):
+    """Separate additive table: old appointment ENUM stays unchanged."""
+    __tablename__ = "whatsapp_workflows"
+    appointment_id = Column(Integer, ForeignKey("appointments.id", ondelete="CASCADE"), primary_key=True)
+    recipient = Column(String(20), nullable=False, index=True)
+    revision = Column(Integer, nullable=False, default=1)
+    proposed_slot_id = Column(Integer, ForeignKey("availability_slots.id", ondelete="RESTRICT"), nullable=True)
+    options = Column(JSON, nullable=False, default=list)
+
+
+class WhatsAppContact(Base):
+    __tablename__ = "whatsapp_contacts"
+    recipient = Column(String(20), primary_key=True)
+    last_inbound = Column(DateTime, nullable=True)
+
+
+class WhatsAppInbox(Base):
+    __tablename__ = "whatsapp_inbox"
+    message_id = Column(String(255), primary_key=True)
+    recipient = Column(String(20), nullable=False)
+    payload = Column(JSON, nullable=False)
+    received_at = Column(DateTime, nullable=False)
+    processed_at = Column(DateTime, nullable=True)
+
+
+class WhatsAppOutbox(Base):
+    __tablename__ = "whatsapp_outbox"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    dedupe_key = Column(String(255), nullable=False, unique=True)
+    recipient = Column(String(20), nullable=False)
+    appointment_id = Column(Integer, ForeignKey("appointments.id", ondelete="CASCADE"), nullable=True)
+    kind = Column(String(20), nullable=False)
+    payload = Column(JSON, nullable=False, default=dict)
+    due_at = Column(DateTime, nullable=False)
+    state = Column(String(20), nullable=False, default="queued")
+    attempts = Column(Integer, nullable=False, default=0)
+    claimed_at = Column(DateTime, nullable=True)
+    provider_id = Column(String(255), nullable=True, index=True)
+    error_code = Column(String(80), nullable=True)
+    __table_args__ = (Index("idx_wa_outbox_due", "state", "due_at"),)
