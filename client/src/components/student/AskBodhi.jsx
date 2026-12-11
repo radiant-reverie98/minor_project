@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import AgentWorkspace from './AgentWorkspace';
+import { createSpeechPlayback } from './speechPlayback.mjs';
 import { Send, Sparkles, FileText, UserCheck, Loader2, Plus, AlertCircle, Trash2, Pencil } from 'lucide-react';
 
 const SLOTS_PER_PAGE = 5;
@@ -28,12 +29,15 @@ export default function AskBodhi() {
   const [attachment, setAttachment] = useState(null);
   const [readingFile, setReadingFile] = useState(false);
   const [listening, setListening] = useState(false);
+  const [speechState, setSpeechState] = useState(null);
+  const speechRef = useRef(null);
   const recognitionRef = useRef(null);
   const uploadRef = useRef(null);
-  useEffect(() => () => {
-    recognitionRef.current?.abort();
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  useEffect(() => {
+    speechRef.current = createSpeechPlayback(window, setSpeechState, setError);
+    return () => { recognitionRef.current?.abort(); speechRef.current?.stop(); };
   }, []);
+  useEffect(() => { speechRef.current?.stop(); }, [chatId]);
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(true);
   const [error, setError] = useState('');
@@ -324,11 +328,8 @@ export default function AskBodhi() {
   };
 
   const speak = (message) => {
-    if (!('speechSynthesis' in window)) { setError('Speech playback is not supported by this browser.'); return; }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(message);
-    utterance.lang = 'en-IN';
-    window.speechSynthesis.speak(utterance);
+    setError('');
+    speechRef.current?.play(message.id, message.text);
   };
 
   const handleSend = async (event) => {
@@ -625,7 +626,7 @@ export default function AskBodhi() {
                 <p className="leading-relaxed whitespace-pre-wrap">{msg.text}</p>
               )}
 
-              {msg.sender === 'bodhi' && <button type="button" className="mt-2 text-xs text-blue-800" onClick={() => speak(msg.text)}>Listen</button>}
+              {msg.sender === 'bodhi' && <button type="button" className="mt-2 text-xs text-blue-800" aria-pressed={speechState?.id === msg.id} onClick={() => speak(msg)}>{speechState?.id === msg.id ? (speechState.status === 'starting' ? 'Starting… (click to stop)' : 'Stop listening') : 'Listen'}</button>}
               {msg.metadata?.activity?.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-1">
                   {msg.metadata.activity.map((step, i) => <span key={i} className="bg-slate-100 rounded px-2 py-1 text-xs text-slate-600">
