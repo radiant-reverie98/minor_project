@@ -165,3 +165,65 @@ class WorkflowTests(unittest.TestCase):
             payload={"type":"text","text":"accept","context":"","timestamp":utcnow().isoformat()}))
         self.assertEqual(self.appt.status,"pending")
         self.assertIn(":accept:",reply["interactive"]["action"]["buttons"][0]["reply"]["id"])
+
+    def test_email_approval_is_atomic_and_worker_uses_test_recipient(self):
+        from email_protocol import config as email_config, utcnow
+        import email_worker
+        m = self.m
+        with patch.dict(os.environ, {
+            "EMAIL_DELIVERY_MODE":"test", "EMAIL_SMTP_HOST":"smtp.gmail.com",
+            "EMAIL_SMTP_USERNAME":"sender@gmail.com", "EMAIL_SMTP_PASSWORD":"fake",
+            "EMAIL_TEST_RECIPIENT":"test@gmail.com"
+        }):
+            self.w.faculty_decision(self.db,self.w.get_locked(self.db,self.id),"confirmed")
+            self.db.flush()
+            self.assertEqual(self.db.query(m.EmailOutbox).count(),4)
+            self.db.rollback()
+            self.assertEqual(self.db.query(m.EmailOutbox).count(),0)
+            self.assertEqual(self.db.get(m.Appointment,self.id).status,"pending")
+            # WhatsApp approval uses the very same transaction boundary.
+            from whatsapp_protocol import button_id
+            self.message(button_id(self.id,"accept",1),"interactive")
+            self.db.commit()
+            self.assertEqual(self.db.get(m.Appointment,self.id).status,"confirmed")
+            self.assertEqual(self.db.query(m.EmailOutbox).count(),4)
+            self.assertEqual(self.db.query(m.WhatsAppOutbox).filter_by(kind="reminder").count(),1)
+            self.message(button_id(self.id,"accept",1),"interactive")
+            self.db.commit()
+            self.assertEqual(self.db.query(m.EmailOutbox).count(),4)
+            sent = []
+            def transport(cfg,msg,recipient):
+                sent.append((str(msg["Subject"]),recipient))
+                return "sent",None
+            for _ in range(2):
+                self.assertTrue(email_worker.process_outbox(self.db,email_config(),transport))
+            self.assertEqual(len(sent),2)
+            self.assertEqual({recipient for _,recipient in sent},{"test@gmail.com"})
+            self.assertEqual(self.db.query(m.EmailOutbox).filter_by(state="sent").count(),2)
+            self.w.cancel(self.db,self.w.get_locked(self.db,self.id))
+            self.db.commit()
+            for row in self.db.query(m.EmailOutbox).filter_by(kind="reminder").all():
+                self.assertEqual(email_worker.prepare(self.db,row,email_config(),utcnow())[2],"appointment_changed")
+
+    def test_email_only_after_student_accepts_faculty_proposal(self):
+        from whatsapp_protocol import button_id
+        m = self.m
+        with patch.dict(os.environ,{"EMAIL_DELIVERY_MODE":"test"}):
+            self.message(f"FC-{self.id} tomorrow after 2 PM")
+            self.db.commit()
+            wf = self.db.get(m.WhatsAppWorkflow,self.id)
+            self.message(button_id(self.id,"choose",wf.revision,2),"interactive")
+            self.db.commit()
+            self.assertEqual(self.db.query(m.EmailOutbox).count(),0)
+            self.w.student_decision(self.db,self.w.get_locked(self.db,self.id,student_id=1),wf.revision,True)
+            self.db.commit()
+            rows=self.db.query(m.EmailOutbox).all()
+            self.assertEqual(len(rows),4)
+            self.assertEqual({row.slot_id for row in rows},{2})
+
+    def test_email_works_independently_of_whatsapp(self):
+        m=self.m
+        with patch.dict(os.environ,{"EMAIL_DELIVERY_MODE":"test","WHATSAPP_DEVELOPMENT_MODE":"false"}):
+            self.w.faculty_decision(self.db,self.w.get_locked(self.db,self.id),"confirmed")
+            self.db.commit()
+            self.assertEqual(self.db.query(m.EmailOutbox).count(),4)

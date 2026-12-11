@@ -3,8 +3,10 @@ from datetime import timedelta
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import inspect, or_
-from models import Appointment, AvailabilitySlot, Faculty, Student, WhatsAppWorkflow, WhatsAppOutbox
+from models import Appointment, AvailabilitySlot, Faculty, Student, WhatsAppWorkflow, WhatsAppOutbox, EmailOutbox
 from whatsapp_protocol import enabled, config, utcnow, localnow, slot_start_utc, reminder_due
+
+from email_protocol import queue_delivery_mode, notification_specs
 
 ACTIVE = ("pending", "confirmed", "completed")
 
@@ -82,6 +84,13 @@ def check_slot(db, appt, slot_id):
         raise HTTPException(409, "That time has already been reserved.")
     return slot
 
+def schedule_confirmation_notifications(db, appt, wf, slot):
+    # Both channels enqueue within the same appointment transaction.
+    # Email does not depend on WhatsApp being enabled.
+    for spec in notification_specs(appt, slot, queue_delivery_mode(), utcnow()):
+        db.add(EmailOutbox(**spec))
+    schedule_reminder(db, appt, wf, slot)
+
 def schedule_reminder(db, appt, wf, slot):
     if wf and slot_start_utc(slot) > utcnow():
         enqueue(db, f"reminder:{appt.id}:{wf.revision}", wf.recipient, "reminder",
@@ -106,7 +115,7 @@ def faculty_decision(db, appt, status, meeting_link=None):
         appt.meeting_link = meeting_link
     invalidate(wf)
     if slot:
-        schedule_reminder(db, appt, wf, slot)
+        schedule_confirmation_notifications(db, appt, wf, slot)
 
 def propose(db, appt, wf, slot_id):
     if appt.status != "pending" or not wf or slot_id == appt.slot_id:
@@ -127,7 +136,7 @@ def student_decision(db, appt, revision, accept):
         appt.slot_id = slot.id
         appt.status = "confirmed"  # faculty explicitly proposed this exact time
         invalidate(wf)
-        schedule_reminder(db, appt, wf, slot)
+        schedule_confirmation_notifications(db, appt, wf, slot)
         result = "accepted"
     else:
         invalidate(wf)

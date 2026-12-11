@@ -5,7 +5,7 @@ requests created while enabled are routed to your single verified test WhatsApp
 number. It simulates faculty permission; **never enable this mode on a real
 student/faculty deployment**. Use synthetic accounts and appointment data only.
 Production faculty-specific number verification/consent and routing are not
-implemented. No email or SMTP integration is included.
+implemented. Email is configured independently; see EMAIL_SETUP.md.
 
 ## 1. Backend .env
 
@@ -157,7 +157,7 @@ Without an approved reminder template or an open service window, Meta cannot
 deliver a detailed reminder; the worker defers and skips it when the meeting
 starts. The generic template is never used as a misleading reminder. An approved
 request template and reminder template may incur Meta messaging charges.
-No email confirmations/reminders are generated.
+Email confirmations and reminders are handled separately when enabled; see EMAIL_SETUP.md.
 
 ## 6. Reliability and testing
 

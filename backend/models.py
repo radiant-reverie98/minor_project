@@ -379,3 +379,22 @@ class WhatsAppOutbox(Base):
     provider_id = Column(String(255), nullable=True, index=True)
     error_code = Column(String(80), nullable=True)
     __table_args__ = (Index("idx_wa_outbox_due", "state", "due_at"),)
+
+
+class EmailOutbox(Base):
+    """One durable, deduplicated SMTP job per appointment/slot/event/role."""
+    __tablename__ = "email_outbox"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    dedupe_key = Column(String(255), nullable=False, unique=True)
+    appointment_id = Column(Integer, ForeignKey("appointments.id", ondelete="CASCADE"), nullable=False)
+    slot_id = Column(Integer, nullable=False)
+    recipient_role = Column(String(12), nullable=False)
+    recipient_id = Column(Integer, nullable=False)
+    delivery_mode = Column(String(12), nullable=False)
+    kind = Column(String(20), nullable=False)
+    due_at = Column(DateTime, nullable=False)
+    state = Column(String(20), nullable=False, default="queued")
+    attempts = Column(Integer, nullable=False, default=0)
+    claimed_at = Column(DateTime, nullable=True)
+    error_code = Column(String(80), nullable=True)
+    __table_args__ = (Index("idx_email_outbox_due", "state", "due_at"),)
