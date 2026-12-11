@@ -1,7 +1,7 @@
 """Validate AI responses and map recommendation names to active DB accounts."""
 import re
 
-INTENTS = {"conversation", "university", "faculty_info", "faculty_recommendation", "booking", "blocked"}
+INTENTS = {"conversation", "university", "faculty_info", "faculty_recommendation", "booking", "roadmap", "research", "opportunities", "appointments", "blocked"}
 NO_MATCH = "I couldn't find a suitable active faculty member. Could you tell me a little more about the subject or guidance you need?"
 
 def normalize_name(value):
@@ -44,3 +44,4 @@ def match_active_faculty(matches, faculty_rows):
             "expertise": person.expertise,
         })
     return output
+

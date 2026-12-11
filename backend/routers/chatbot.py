@@ -1,13 +1,17 @@
 import os
 import re
 from datetime import date, datetime, timedelta
-from typing import Optional
+from typing import Optional, Literal
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from agent_profile import load_profile
+from agent_planning import scheduling_window, filter_slots, appointment_query_requested
+from routers.agent import appointment_notices
 from bodhi_contract import NO_MATCH, match_active_faculty, validate_payload
 from database import get_db
 from dependencies import require_student
@@ -29,8 +33,14 @@ class RenameChatRequest(BaseModel):
     title: str = Field(min_length=1, max_length=255)
 
 
+class Attachment(BaseModel):
+    kind: Literal["pdf", "text"]
+    data: str = Field(min_length=1, max_length=2796204)
+
+
 class CreateMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=10000)
+    attachment: Attachment | None = None
 
 
 class ChatResponse(BaseModel):
@@ -315,6 +325,8 @@ def send_chat_message(
         if msg.role in ("user", "assistant")
     ]
 
+    profile, _ = load_profile(db, current_user["user_id"])
+    preferences = dict(profile.preferences or {}) if profile and profile.enabled else {}
     user_message = ChatMessage(chat_id=chat.id, role="user", content=content)
     db.add(user_message)
     chat.updated_at = datetime.utcnow()
@@ -330,6 +342,8 @@ def send_chat_message(
                     "session_id": str(chat.id),
                     "question": content,
                     "chat_history": history,
+                    **({"preferences": preferences} if preferences else {}),
+                    **({"attachment": message_data.attachment.model_dump()} if message_data.attachment else {}),
                 },
             )
             ai_response.raise_for_status()
@@ -354,7 +368,7 @@ def send_chat_message(
 
     # Handle appointment intent in the application backend, not through RAG.
     # This keeps faculty identity and booking actions tied to real DB records.
-    if intent == "booking":
+    if intent == "booking" and not message_data.attachment:
 
         faculty_rows = db.query(Faculty).filter(Faculty.is_active.is_(True)).all()
         recommendations = latest_recommendations(previous_messages)
@@ -372,7 +386,8 @@ def send_chat_message(
             if recommendations:
                 metadata["faculty_recommendations"] = recommendations
         else:
-            from_date = date.today()
+            now = datetime.now(ZoneInfo("Asia/Kolkata"))
+            from_date = now.date()
             to_date = from_date + timedelta(days=30)
             slots = db.query(AvailabilitySlot).filter(
                 AvailabilitySlot.faculty_id == faculty.id,
@@ -385,12 +400,15 @@ def send_chat_message(
                 AvailabilitySlot.slot_date, AvailabilitySlot.start_time
             ).all()
 
+            slots, window_error = filter_slots(slots, content, from_date, now.time())
             metadata = {
                 "intent": "booking",
                 "faculty_booking": faculty_card(faculty),
             }
             slot_match = re.search(r"\b(first|second|third|1st|2nd|3rd)\s+slot\b", content.lower())
-            if slots and slot_match:
+            if window_error:
+                answer = window_error
+            elif slots and slot_match:
                 slot_index = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2}[slot_match.group(1)]
                 if slot_index < len(slots):
                     metadata["preferred_slot_id"] = slots[slot_index].id
@@ -398,19 +416,20 @@ def send_chat_message(
                     answer = (
                         f"The requested slot for {faculty.name} is {chosen.slot_date.isoformat()} "
                         f"from {chosen.start_time.strftime('%H:%M')} to {chosen.end_time.strftime('%H:%M')}. "
-                        "Review the preselected slot below and click Request appointment to confirm."
+                        "Review the preselected slot below and submit a request yourself. Only the faculty member can confirm it."
                     )
                 else:
                     answer = f"{faculty.name} has only {len(slots)} available slot(s). Please choose one from the list below."
             elif slots:
+                if any(scheduling_window(content, from_date)[:3]):
+                    metadata["preferred_slot_id"] = slots[0].id
                 answer = (
                     f"Absolutely! I found {faculty.name}. Use the Choose a slot button "
                     "below to view their available consultation times and send an appointment request."
                 )
             else:
                 answer = (
-                    f"I found {faculty.name}, but they have no available appointment slots "
-                    "in the next 30 days. Please check again later or choose another faculty member."
+                    f"I found {faculty.name}, but no available slots match your request. You can check other times or choose another faculty member."
                 )
 
         assistant_message = ChatMessage(
@@ -425,16 +444,69 @@ def send_chat_message(
         db.refresh(assistant_message)
         return {"user_message": user_message, "assistant_message": assistant_message}
 
-    # Only an explicit recommendation intent can produce recommendation cards.
-    # No keyword fallback for ordinary conversation, no raw RAG profiles/scores.
+    # Only the authenticated backend resolves real faculty and reads availability.
+    # Agent workflows cannot insert, reserve, cancel or confirm any appointment.
     metadata = {"intent": intent}
-    if intent == "faculty_recommendation":
+    if intent == "faculty_recommendation" and not message_data.attachment:
         faculty_rows = db.query(Faculty).filter(Faculty.is_active.is_(True)).all() if rag_matches else []
         recommendations = match_active_faculty(rag_matches, faculty_rows)
+        now = datetime.now(ZoneInfo("Asia/Kolkata"))
+        day, start, end, window_error = scheduling_window(content, now.date())
+        schedule_requested = bool(day or start or end or window_error or re.search(r"\b(?:available|availability|free slots?)\b", content, re.I))
+        compound_answer = answer if any(x in (payload.get("activity") or []) for x in ("academic_plan", "research_search")) else ""
+        if schedule_requested and recommendations:
+            if window_error:
+                answer = window_error
+                recommendations = []
+            else:
+                ids = [person["id"] for person in recommendations]
+                slots = db.query(AvailabilitySlot).filter(
+                    AvailabilitySlot.faculty_id.in_(ids),
+                    AvailabilitySlot.slot_date.between(now.date(), now.date() + timedelta(days=30)),
+                    AvailabilitySlot.is_available.is_(True),
+                    ~AvailabilitySlot.appointments.any(Appointment.status.in_(["pending", "confirmed", "completed"])),
+                ).order_by(AvailabilitySlot.slot_date, AvailabilitySlot.start_time).all()
+                eligible, _ = filter_slots(slots, content, now.date(), now.time())
+                first = {}
+                for slot in eligible:
+                    first.setdefault(slot.faculty_id, slot)
+                recommendations = [person for person in recommendations if person["id"] in first]
+                for person in recommendations:
+                    slot = first[person["id"]]
+                    person["suggested_slot"] = {"id": slot.id, "date": slot.slot_date.isoformat(),
+                        "start": slot.start_time.strftime("%H:%M"), "end": slot.end_time.strftime("%H:%M")}
+                metadata["activity"] = ["faculty_search", "availability_check"]
+                answer = ("I found suitable faculty with available times matching your request. Review the options and send a request yourself; only faculty can approve."
+                          if recommendations else "I couldn't find a suitable faculty member with an available slot at that time. Try a different day or time.")
         if recommendations:
             metadata["faculty_recommendations"] = recommendations
-        else:
+        elif window_error:
+            answer = window_error
+        elif not recommendations and (not schedule_requested or not rag_matches or "availability_check" not in metadata.get("activity", [])):
             answer = NO_MATCH
+        if compound_answer and answer != compound_answer:
+            answer = compound_answer + "\n\n" + answer
+    elif intent == "appointments":
+        if appointment_query_requested(content):
+            metadata["appointment_notices"] = appointment_notices(db, current_user["user_id"])
+            metadata["activity"] = ["appointment_lookup"]
+            answer = ("Here are your upcoming appointments in the next seven days. Pending requests still require faculty approval."
+                      if metadata["appointment_notices"] else "You have no upcoming pending or confirmed appointments in the next seven days.")
+        else:
+            answer = "Only the faculty member can approve or reject a request. You can review, cancel, or request an alternative appointment yourself in Meeting Center. I won't make any changes for you."
+    activity = payload.get("activity")
+    allowed_steps = {"faculty_search", "knowledge_search", "academic_plan", "research_search", "document_review"}
+    if intent != "blocked" and isinstance(activity, list):
+        metadata["activity"] = list(dict.fromkeys(metadata.get("activity", []) + [x for x in activity if isinstance(x, str) and x in allowed_steps]))[:5]
+    if intent in {"research", "faculty_recommendation"} and "research_search" in metadata.get("activity", []):
+        papers = payload.get("papers")
+        if isinstance(papers, list):
+            metadata["papers"] = [
+                {"title": item["title"][:350], "doi": item["doi"], "year": item.get("year"),
+                 "authors": [a[:100] for a in item.get("authors", [])[:4] if isinstance(a, str)] if isinstance(item.get("authors"), list) else []}
+                for item in papers[:5] if isinstance(item, dict) and isinstance(item.get("title"), str)
+                and isinstance(item.get("doi"), str) and re.fullmatch(r"10\.\d{4,9}/[A-Za-z0-9._;()/:+-]{1,220}", item["doi"])
+            ]
 
     assistant_message = ChatMessage(
         chat_id=chat.id,
@@ -456,4 +528,5 @@ def send_chat_message(
         "user_message": user_message,
         "assistant_message": assistant_message,
     }
+
 

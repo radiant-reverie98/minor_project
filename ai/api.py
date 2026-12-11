@@ -39,26 +39,39 @@ class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(max_length=12000)
 
+class Attachment(BaseModel):
+    kind: Literal["pdf", "text"]
+    data: str = Field(min_length=1, max_length=2796204)
+
 class ChatRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=100)
     question: str = Field(min_length=1, max_length=10000)
     chat_history: list[HistoryMessage] = Field(default_factory=list, max_length=10)
+    preferences: dict[str, str] | None = Field(default=None, max_length=4)
+    attachment: Attachment | None = None
 
 class FacultyMatch(BaseModel):
     name: str = Field(min_length=1, max_length=800)
 
 class ChatResult(BaseModel):
     session_id: str
-    intent: Literal["conversation", "university", "faculty_info", "faculty_recommendation", "booking", "blocked"]
+    intent: Literal["conversation", "university", "faculty_info", "faculty_recommendation", "booking", "roadmap", "research", "opportunities", "appointments", "blocked"]
     answer: str
     faculty_matches: list[FacultyMatch] = Field(default_factory=list, max_length=3)
+    activity: list[str] | None = None
+    papers: list[dict] | None = None
 
-@app.post("/chat", response_model=ChatResult, dependencies=[Depends(require_service_access)])
+@app.post("/chat", response_model=ChatResult, response_model_exclude_none=True, dependencies=[Depends(require_service_access)])
 def chat(request: ChatRequest):
     try:
+        options = {}
+        if request.preferences:
+            options["preferences"] = request.preferences
+        if request.attachment:
+            options["attachment"] = request.attachment.model_dump()
         result = respond(request.question, [
             {"role": item.role, "content": item.content} for item in request.chat_history
-        ])
+        ], **options)
         return ChatResult(session_id=request.session_id, **result)
     except Exception:
         # Do not log raw student messages, prompts, provider errors or credentials.
@@ -68,3 +81,4 @@ def chat(request: ChatRequest):
 @app.get("/")
 def home():
     return {"message": "Bodhi AI API is running"}
+

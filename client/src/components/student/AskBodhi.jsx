@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import AgentWorkspace from './AgentWorkspace';
 import { Send, Sparkles, FileText, UserCheck, Loader2, Plus, AlertCircle, Trash2, Pencil } from 'lucide-react';
 
 const SLOTS_PER_PAGE = 5;
@@ -24,6 +25,15 @@ export default function AskBodhi() {
   const [chatId, setChatId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
+  const [attachment, setAttachment] = useState(null);
+  const [readingFile, setReadingFile] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef(null);
+  const uploadRef = useRef(null);
+  useEffect(() => () => {
+    recognitionRef.current?.abort();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  }, []);
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(true);
   const [error, setError] = useState('');
@@ -276,10 +286,55 @@ export default function AskBodhi() {
     }
   };
 
+  const pickDocument = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const kind = /\.pdf$/i.test(file.name) ? 'pdf' : /\.(txt|md)$/i.test(file.name) ? 'text' : '';
+    if (!kind || file.size > 2 * 1024 * 1024 || !file.size) {
+      setError('Choose a PDF, TXT or Markdown file up to 2 MB.');
+      return;
+    }
+    setReadingFile(true);
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      setAttachment({ kind, data, name: file.name });
+    } catch { setError('Could not read the file.'); }
+    finally { setReadingFile(false); }
+  };
+
+  const dictate = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { setError('Voice dictation is not supported by this browser.'); return; }
+    if (listening) { recognitionRef.current?.stop(); return; }
+    const recognition = new SpeechRecognition();
+    recognitionRef.current = recognition;
+    recognition.lang = 'en-IN';
+    recognition.interimResults = false;
+    recognition.onresult = (e) => setInput((previous) => (previous + ' ' + e.results[0][0].transcript).trim());
+    recognition.onerror = () => { setError('Voice dictation could not start. Check microphone permissions.'); setListening(false); };
+    recognition.onend = () => setListening(false);
+    try { recognition.start(); setListening(true); }
+    catch { setError('Could not start voice dictation.'); }
+  };
+
+  const speak = (message) => {
+    if (!('speechSynthesis' in window)) { setError('Speech playback is not supported by this browser.'); return; }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.lang = 'en-IN';
+    window.speechSynthesis.speak(utterance);
+  };
+
   const handleSend = async (event) => {
     event.preventDefault();
     const content = input.trim();
-    if (!content || loading || initializing) return;
+    if (!content || loading || initializing || readingFile || listening) return;
 
     setError('');
     setInput('');
@@ -304,7 +359,7 @@ export default function AskBodhi() {
 
       const result = await request(`/api/student/chats/${activeChatId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, ...(attachment ? { attachment: {kind: attachment.kind, data: attachment.data} } : {}) }),
       });
 
       setMessages((previous) => [
@@ -323,6 +378,7 @@ export default function AskBodhi() {
           metadata: result.assistant_message.message_metadata,
         },
       ]);
+      setAttachment(null);
       await refreshChatList();
     } catch (err) {
       // If creating a new chat succeeded but saving its first message failed,
@@ -425,6 +481,7 @@ export default function AskBodhi() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <AgentWorkspace request={request} />
           <span className="px-2.5 py-1 bg-green-100 text-green-700 text-xs font-semibold rounded-full border border-green-200">
             {loading ? 'Thinking...' : 'Ready'}
           </span>
@@ -568,6 +625,26 @@ export default function AskBodhi() {
                 <p className="leading-relaxed whitespace-pre-wrap">{msg.text}</p>
               )}
 
+              {msg.sender === 'bodhi' && <button type="button" className="mt-2 text-xs text-blue-800" onClick={() => speak(msg.text)}>Listen</button>}
+              {msg.metadata?.activity?.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1">
+                  {msg.metadata.activity.map((step, i) => <span key={i} className="bg-slate-100 rounded px-2 py-1 text-xs text-slate-600">
+                    {({faculty_search: 'Faculty search', availability_check: 'Availability checked', knowledge_search: 'University references', academic_plan: 'Academic plan', research_search: 'Paper lookup', document_review: 'Document review', appointment_lookup: 'Your appointments'})[step]}
+                  </span>)}
+                </div>
+              )}
+              {msg.metadata?.papers?.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs font-semibold">Research references · bibliographic metadata</p>
+                  {msg.metadata.papers.map((paper, i) => <div key={i} className="border rounded-lg p-2 text-xs">
+                    <a target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-900 underline" href={'https://doi.org/' + encodeURI(paper.doi)}>{paper.title}</a>
+                    <p className="text-slate-500">{paper.authors?.join(', ')} {paper.year || ''}</p>
+                  </div>)}
+                </div>
+              )}
+              {msg.metadata?.appointment_notices?.map((n, i) => <div key={i} className="mt-2 border rounded-lg p-2 text-xs">
+                {n.faculty} · {n.date} {n.time} IST · {n.status}
+              </div>)}
               {msg.metadata?.sources?.length > 0 && (
                 <div className="mt-3 pt-3 border-t border-slate-100">
                   <p className="text-xs font-bold text-slate-500 mb-1.5 flex items-center gap-1">
@@ -614,8 +691,9 @@ export default function AskBodhi() {
                           <p className="font-semibold text-slate-900">{person.name}</p>
                           <p className="text-slate-500">{person.designation || person.department || 'Faculty'}</p>
                           {person.expertise && <p className="text-slate-600 mt-1">{person.expertise}</p>}
+                          {person.suggested_slot && <p className="text-green-800 mt-1 font-medium">{person.suggested_slot.date} · {person.suggested_slot.start}–{person.suggested_slot.end} IST</p>}
                         </div>
-                        {person.id && <button type="button" onClick={() => openBooking(person, 'Academic guidance')}
+                        {person.id && <button type="button" onClick={() => openBooking(person, 'Academic guidance', person.suggested_slot?.id || '')}
                           className="shrink-0 px-3 py-2 bg-blue-900 text-white rounded-lg font-semibold hover:bg-blue-800">
                           View slots
                         </button>}
@@ -768,7 +846,14 @@ export default function AskBodhi() {
         </div>
       )}
 
+      {attachment && <div className="px-3 py-2 border-t text-xs text-slate-600 flex gap-2 items-center">
+        <span className="truncate flex-1">Attached: {attachment.name} — shared with AI for this message only. Avoid sensitive information.</span>
+        <button type="button" disabled={loading} onClick={() => setAttachment(null)} className="text-red-600">Remove</button>
+      </div>}
       <form onSubmit={handleSend} className="p-3 bg-white border-t border-slate-200 flex gap-2">
+        <input ref={uploadRef} type="file" accept=".pdf,.txt,.md" className="hidden" onChange={pickDocument}/>
+        <button type="button" aria-label="Attach document" title="Attach PDF or text" disabled={loading || readingFile} onClick={() => uploadRef.current?.click()} className="border rounded-lg px-2 text-sm">{readingFile ? '…' : 'Attach'}</button>
+        <button type="button" aria-label="Voice dictation" title="Uses your browser speech service; audio may be processed by its provider" disabled={loading} onClick={dictate} className="border rounded-lg px-2 text-sm">{listening ? 'Stop' : 'Mic'}</button>
         <input
           type="text"
           value={input}
@@ -779,7 +864,7 @@ export default function AskBodhi() {
         />
         <button
           type="submit"
-          disabled={loading || initializing || !input.trim()}
+          disabled={loading || initializing || readingFile || listening || !input.trim()}
           className="px-5 py-2.5 bg-blue-900 text-white rounded-xl hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed font-medium text-sm flex items-center gap-2"
         >
           <span>Send</span>
@@ -789,3 +874,4 @@ export default function AskBodhi() {
     </div>
   );
 }
+

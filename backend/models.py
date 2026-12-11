@@ -326,3 +326,14 @@ class Resource(Base):
     )
 
     faculty = relationship("Faculty", back_populates="resources")
+
+
+
+class StudentAgentProfile(Base):
+    """Optional, student-controlled preferences; never inferred from chat logs."""
+    __tablename__ = "student_agent_profiles"
+
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), primary_key=True)
+    enabled = Column(Boolean, nullable=False, server_default=text("0"))
+    opportunities_enabled = Column(Boolean, nullable=False, server_default=text("0"))
+    preferences = Column(JSON, nullable=False, default=dict)

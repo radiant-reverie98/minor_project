@@ -64,3 +64,83 @@ python -m unittest discover -s ai/tests -v
 Tests use mock model/retrieval responses and do not require database or Groq
 credentials. Run live smoke tests after deployment with greetings, academic
 questions, explicit faculty requests, blocked requests and appointment selection.
+
+
+## Academic agent update
+
+The supervisor chooses bounded, allowlisted read-only specialist workflows.
+The agent can combine faculty search, availability filtering, learning
+planning, university retrieval and paper lookup when explicitly requested.
+It has no appointment-writing tool: students submit a pending request via
+the existing UI, and only the owning faculty account can approve or reject it.
+
+### One-time setup (existing installations)
+
+After pulling the updated code, use your existing backend virtual environment:
+
+```sh
+cd backend
+python -m pip install -r requirements.txt
+python setup_agent.py
+```
+
+The explicit setup creates only the new `student_agent_profiles` table if
+missing. It does not reseed or change appointments, faculty, or availability.
+Ordinary chat still works if the new table is absent; memory and personalized
+opportunities remain disabled until setup. Restart the backend and AI services
+together, and reload the frontend. Existing Groq and optional AI service token
+settings are unchanged. The AI requirements already include pypdf and httpx.
+
+### Feature guide
+
+- **Scheduling:** ask "Find a professor for machine learning available tomorrow
+  after 2 PM". Bodhi matches active faculty and checks their real unoccupied slots
+  using IST. Today, tomorrow, weekdays, ISO dates, morning/afternoon/evening,
+  and simple after/before/between/at times are supported. Exact times and
+  matching dates are proposals, not reservations. The existing UI rechecks
+  availability before a student submits a pending request.
+- **Preferences:** open Academic tools, enable memory, and explicitly save
+  interests, goals, projects and learning level. The same student's chats can
+  use the preferences; delete them or disable memory at any time. Do not enter
+  passwords, contact details or private records.
+- **Roadmaps:** ask for a learning plan with milestones, e.g. "Create a 12-week
+  roadmap for AI engineering and recommend a mentor who is available tomorrow."
+- **Research:** explicitly ask for research papers or a literature review.
+  The AI calls Crossref's public bibliographic search with the current search
+  prompt only and displays DOI-linked metadata, not full papers or verified
+  research findings. Network failure is handled without inventing references.
+  Avoid including personal or confidential information in public paper queries.
+- **Documents:** attach a PDF, TXT or Markdown file and ask a question. Maximum
+  2 MB, PDF maximum 30 pages, up to 16,000 extracted characters. Scanned PDFs
+  without text are not supported. Attachment content is temporary, not stored
+  as an uploaded file; the question and answer are saved in chat as usual.
+  The model provider receives filtered document text and may retain data under
+  its own policies. Use only documents you are permitted to share. For public
+  deployment, isolate document parsing and apply request size/rate limits.
+- **Reminders:** Academic tools shows pending and confirmed appointments in the
+  next seven days, refreshed every minute while the chat view is open.
+  Students can opt into a university opportunity digest generated when opening
+  the assistant. Dates depend on the actual knowledge base; no email, SMS,
+  closed-browser push, or guaranteed background delivery is implemented.
+- **Voice:** use Mic to dictate a message and Listen to hear a response.
+  Dictation never sends a message automatically. Browser support and microphone
+  permission vary; the browser may use its own external speech service.
+- **Appointment changes:** ask to see your upcoming appointments, or for help
+  rescheduling/cancelling. The agent only reads the authenticated student's
+  upcoming appointment data and points them to existing manual controls.
+
+This implementation uses a bounded supervisor/specialist workflow with the
+existing inference model, not separate autonomous agents or LangGraph runtime.
+No extra LLM credentials or background workers are needed.
+
+### Tests
+
+```sh
+python -m unittest discover -s ai/tests -v
+python -m unittest discover -s backend/tests -v
+```
+
+The academic agent tests mock the LLM, retrieval and Crossref, test document
+filtering, preferences and scheduling constraints, and verify that restricted
+requests do not invoke tools. Live TiDB, Groq, Crossref and browser smoke tests
+require the configured application environment.
