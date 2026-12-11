@@ -49,9 +49,10 @@ def process_inbox(db, cfg):
         appt_id, reply = None, text_payload(str(exc.detail) + " Reply 'requests' to refresh.")
     except IntegrityError:
         appt_id, reply = None, text_payload("That time changed while we were processing your request. Please try another slot.")
+    conversation = reply.pop("_conversation", None)
     current = db.get(WhatsAppWorkflow, appt_id) if appt_id else None
     enqueue(db, "reply:" + hashlib.sha256(row.message_id.encode()).hexdigest(), row.recipient, "reply", appt_id,
-            {"message": reply, "context_bound": bool(appt_id), "context_revision": current.revision if current else None})
+            {"message": reply, "context_bound": bool(appt_id), "context_revision": current.revision if current else None, "conversation": conversation})
     row.processed_at = utcnow()
     row.payload = {"type": row.payload["type"], "timestamp": row.payload["timestamp"]}
     db.commit()

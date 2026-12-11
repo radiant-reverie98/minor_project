@@ -122,3 +122,46 @@ class WorkflowTests(unittest.TestCase):
         reminder = self.db.query(m.WhatsAppOutbox).filter_by(kind="reminder").one()
         self.w.cancel(self.db,self.w.get_locked(self.db,self.id)); self.db.commit()
         self.assertEqual(self.worker.prepare(self.db,reminder,self.cfg,utcnow())[1],"skipped")
+
+    def test_conversational_flow_and_explicit_final_confirmation(self):
+        from whatsapp_protocol import button_id, utcnow
+        m = self.m
+        def sent_reply(text, typ="text"):
+            now = utcnow()
+            appt_id, reply = self.agent.handle_message(self.db, SimpleNamespace(recipient=self.cfg.recipient,
+                payload={"type":typ,"text":text,"context":"","timestamp":now.isoformat()}))
+            self.db.flush()
+            revision = self.db.get(m.WhatsAppWorkflow, appt_id).revision if appt_id else None
+            self.db.add(m.WhatsAppOutbox(dedupe_key=f"test:{now.isoformat()}", recipient=self.cfg.recipient,
+                appointment_id=appt_id, kind="reply", state="sent", due_at=now, claimed_at=now,
+                payload={"context_bound":bool(appt_id),"context_revision":revision,"conversation":reply.pop("_conversation",None)}))
+            self.db.commit()
+            return reply
+        sent_reply(button_id(self.id,"propose",1),"interactive")
+        options = sent_reply("Tomorrow afternoon")
+        wf = self.db.get(m.WhatsAppWorkflow,self.id)
+        self.assertEqual(wf.options,[2])
+        select = options["interactive"]["action"]["buttons"][0]["reply"]["id"]
+        self.assertIn(":select:",select)
+        sent_reply("Let's go with 3.")
+        self.assertIsNone(wf.proposed_slot_id)
+        answer = sent_reply("yes")
+        choice = answer["interactive"]["action"]["buttons"][0]["reply"]["id"]
+        self.assertIn(":choose:",choice)
+        self.assertIsNone(wf.proposed_slot_id)
+        sent_reply(choice,"interactive")
+        self.assertEqual(wf.proposed_slot_id,2)
+        self.assertEqual(self.appt.status,"pending")
+
+    def test_unscoped_accept_needs_confirmation(self):
+        from whatsapp_protocol import button_id, utcnow
+        m = self.m
+        now = utcnow()-timedelta(seconds=2)
+        self.db.add(m.WhatsAppOutbox(dedupe_key="test:details",recipient=self.cfg.recipient,
+            appointment_id=self.id,kind="reply",state="sent",due_at=now,claimed_at=now,
+            payload={"context_bound":True,"context_revision":1,"conversation":{"stage":"details"}}))
+        self.db.commit()
+        _, reply = self.agent.handle_message(self.db, SimpleNamespace(recipient=self.cfg.recipient,
+            payload={"type":"text","text":"accept","context":"","timestamp":utcnow().isoformat()}))
+        self.assertEqual(self.appt.status,"pending")
+        self.assertIn(":accept:",reply["interactive"]["action"]["buttons"][0]["reply"]["id"])

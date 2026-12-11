@@ -188,3 +188,29 @@ node --test client/tests/speechPlayback.test.mjs
 The workflow integration tests inject an isolated SQLite database and never
 import the production database module. They require SQLAlchemy. They cannot
 prove TiDB-specific lock behavior; verify concurrency in a separate test DB.
+
+## 7. Conversational WhatsApp experience
+
+Send **requests** to see pending consultations. Tap **View FC-…** to open
+a specific request, then **Propose new time**. You can continue normally:
+
+- "I'm busy Tuesday. How about Wednesday afternoon?"
+- "Let's go with 3."
+- "Yes" (the agent repeats the specific proposal for confirmation).
+- Tap **Send proposal** to submit the selected time to the student dashboard.
+
+The student must accept the proposed time before it becomes confirmed.
+The original request can be approved only by an explicit faculty decision.
+Exact request-ID commands and quoted replies still work.
+
+Conversation context is kept for 30 minutes in existing outbox records, scoped
+to the authorized shared development recipient, request, and workflow revision.
+A new competing request, stale revision, expired context or generic reply
+requires choosing the request again. Inferred text cannot approve, decline or
+submit a proposal; use the specific confirmation button. AI only interprets
+calendar preferences, and displayed slots come from the database. Replies are
+rendered from verified facts, not unrestricted model output.
+
+No schema migration or new environment variables are needed. After pulling the
+update, restart the AI API, backend API and WhatsApp worker. Meta's approved
+business-initiated templates outside the customer service window are unchanged.

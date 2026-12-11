@@ -135,7 +135,7 @@ def button_id(appt, action, revision, slot=0):
     return f"fc:{appt}:{action}:{revision}:{slot}"
 
 def parse_button(value):
-    match = re.fullmatch(r"fc:(\d+):(accept|reject|propose|choose):(\d+):(\d+)", value)
+    match = re.fullmatch(r"fc:(\d+):(accept|reject|propose|choose|discuss|select):(\d+):(\d+)", value)
     if not match:
         return None
     appt, action, revision, slot = match.groups()
@@ -170,7 +170,7 @@ def inside_window(last_inbound, now):
 
 def selection_time(text):
     """Natural selection is a hint; caller still asks for explicit confirmation."""
-    match = re.fullmatch(r"(?:let['’]?s go with|choose|select|propose|how about)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?[.!?]?", text.strip(), re.I)
+    match = re.fullmatch(r"(?:(?:let['’]?s (?:go with|do|take)|choose|select|propose|how about|i(?:'d|’d| would) (?:like|prefer)|the)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s+(?:works(?: for me)?|is fine|please))?[.!?]?", text.strip(), re.I)
     if not match:
         return None
     hour, minute, meridiem = int(match[1]), int(match[2] or 0), (match[3] or "").lower()
