@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Send, Sparkles, FileText, UserCheck, Loader2, Plus, AlertCircle, Trash2, Pencil } from 'lucide-react';
 
+const SLOTS_PER_PAGE = 5;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
 
 function getToken() {
@@ -34,6 +35,12 @@ export default function AskBodhi() {
   const [bookingFaculty, setBookingFaculty] = useState(null);
   const [bookingSlots, setBookingSlots] = useState([]);
   const [selectedSlot, setSelectedSlot] = useState('');
+  const [slotPage, setSlotPage] = useState(0);
+  const totalSlotPages = Math.ceil(bookingSlots.length / SLOTS_PER_PAGE);
+  const currentSlotPage = Math.min(slotPage, Math.max(0, totalSlotPages - 1));
+  const slotOffset = currentSlotPage * SLOTS_PER_PAGE;
+  const visibleSlots = bookingSlots.slice(slotOffset, slotOffset + SLOTS_PER_PAGE);
+  const selectedBookingSlot = bookingSlots.find((slot) => String(slot.id) === selectedSlot);
   const [bookingTopic, setBookingTopic] = useState('Academic guidance');
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingError, setBookingError] = useState('');
@@ -339,14 +346,17 @@ export default function AskBodhi() {
   const openBooking = async (faculty, topic, preferredSlotId = '') => {
     setBookingFaculty(faculty);
     setBookingSlots([]);
+    setSlotPage(0);
     setSelectedSlot('');
     setBookingTopic(topic || 'Academic guidance');
     setBookingError('');
     try {
       const slots = await request(`/api/faculty/${faculty.id}/slots`);
       setBookingSlots(slots);
-      if (preferredSlotId && slots.some((slot) => String(slot.id) === String(preferredSlotId))) {
+      const preferredIndex = preferredSlotId ? slots.findIndex((slot) => String(slot.id) === String(preferredSlotId)) : -1;
+      if (preferredIndex >= 0) {
         setSelectedSlot(String(preferredSlotId));
+        setSlotPage(Math.floor(preferredIndex / SLOTS_PER_PAGE));
       }
       if (!slots.length) setBookingError('No available slots in the next 30 days.');
     } catch (err) {
@@ -381,6 +391,13 @@ export default function AskBodhi() {
       try {
         const fresh = await request(`/api/faculty/${bookingFaculty.id}/slots`);
         setBookingSlots(fresh);
+        const selectedIndex = fresh.findIndex((slot) => String(slot.id) === selectedSlot);
+        if (selectedIndex >= 0) {
+          setSlotPage(Math.floor(selectedIndex / SLOTS_PER_PAGE));
+        } else {
+          setSelectedSlot('');
+          setSlotPage(0);
+        }
       } catch { /* keep the original booking error */ }
     } finally {
       setBookingBusy(false);
@@ -693,7 +710,7 @@ export default function AskBodhi() {
 
       {bookingFaculty && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-xl p-5 space-y-4">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white rounded-2xl shadow-xl p-5 space-y-4">
             <div className="flex items-start justify-between">
               <div><h3 className="font-bold text-slate-900">Book a consultation</h3>
                 <p className="text-sm text-slate-500">With {bookingFaculty.name}</p></div>
@@ -705,20 +722,44 @@ export default function AskBodhi() {
             </label>
             <div className="space-y-2">
               <p className="text-xs font-semibold text-slate-600">Available slots (next 30 days)</p>
-              {bookingSlots.map((slot) => (
+              {visibleSlots.map((slot) => (
                 <label key={slot.id} className={`flex items-center justify-between p-3 border rounded-lg cursor-pointer ${String(slot.id) === selectedSlot ? 'border-blue-700 bg-blue-50' : 'border-slate-200'}`}>
                   <span className="text-sm">{new Date(`${slot.slot_date}T00:00:00`).toLocaleDateString()} · {slot.start_time}–{slot.end_time}</span>
                   <input type="radio" name="booking-slot" value={slot.id} checked={String(slot.id) === selectedSlot}
                     onChange={() => setSelectedSlot(String(slot.id))} />
                 </label>
               ))}
+              {bookingSlots.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <span aria-live="polite" className="text-xs text-slate-500">
+                    Showing {slotOffset + 1}–{Math.min(slotOffset + SLOTS_PER_PAGE, bookingSlots.length)} of {bookingSlots.length} slots
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button type="button" disabled={currentSlotPage === 0 || bookingBusy}
+                      onClick={() => setSlotPage(currentSlotPage - 1)}
+                      className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-medium hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                      Previous
+                    </button>
+                    <button type="button" disabled={currentSlotPage >= totalSlotPages - 1 || bookingBusy}
+                      onClick={() => setSlotPage(currentSlotPage + 1)}
+                      className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-medium hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+              {selectedBookingSlot && (
+                <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-900" aria-live="polite">
+                  Selected: {new Date(`${selectedBookingSlot.slot_date}T00:00:00`).toLocaleDateString()} · {selectedBookingSlot.start_time}–{selectedBookingSlot.end_time}
+                </p>
+              )}
               {!bookingSlots.length && !bookingError && <p className="text-sm text-slate-500">Loading available slots…</p>}
             </div>
             {bookingError && <p className="text-sm text-red-600">{bookingError}</p>}
             <p className="text-xs text-slate-500">Your request will remain pending until the faculty member responds.</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setBookingFaculty(null)} className="px-4 py-2 border rounded-lg text-sm">Cancel</button>
-              <button type="button" disabled={!selectedSlot || bookingBusy} onClick={submitBooking}
+              <button type="button" disabled={!selectedBookingSlot || bookingBusy} onClick={submitBooking}
                 className="px-4 py-2 bg-blue-900 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
                 {bookingBusy ? 'Sending…' : 'Request appointment'}
               </button>
