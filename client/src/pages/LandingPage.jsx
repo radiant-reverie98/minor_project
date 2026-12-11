@@ -211,12 +211,6 @@ export default function LandingPage() {
                   <span>Student sign in</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
-                <a
-                  href="#interactive-demo"
-                  className="w-full sm:w-auto px-7 py-3.5 rounded-lg font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition-all flex items-center justify-center gap-2"
-                >
-                  <span>Explore the demo</span>
-                </a>
               </div>
 
               <Link className="inline-flex gap-2 items-center text-sm font-semibold text-blue-900" to="/login/faculty">Faculty sign in <ArrowRight size={16}/></Link>
@@ -683,6 +677,7 @@ export default function LandingPage() {
           <div>
             © {new Date().getFullYear()} FacultyConnect AI. All rights reserved.
           </div>
+          <div className="text-slate-400">Made with ❤️ by Tejendra &amp; Tanishq</div>
         </div>
       </footer>
 
