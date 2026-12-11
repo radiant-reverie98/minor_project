@@ -1,10 +1,11 @@
 import Discover from './Discover'
-import { X, Paperclip, Mic, History, Square, ArrowUpRight, CalendarDays, BookOpenText, Compass } from 'lucide-react'
+import { X, Mic, History, Square, ArrowUpRight, CalendarDays, BookOpenText, Compass } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import AgentWorkspace from './AgentWorkspace';
 import { createSpeechPlayback } from './speechPlayback.mjs';
+import { formatChatTime as formatTime } from './chatTime.mjs';
 import { Send, Sparkles, FileText, UserCheck, Loader2, AlertCircle, Trash2, Pencil } from 'lucide-react';
 
 const SLOTS_PER_PAGE = 5;
@@ -19,11 +20,6 @@ function getToken() {
   );
 }
 
-function formatTime(value) {
-  if (!value) return 'Just now';
-  return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 export default function AskBodhi() {
   const composer = useRef(null);
   const [chatId, setChatId] = useState(null);
@@ -31,14 +27,11 @@ export default function AskBodhi() {
   const thread = useRef(null);
   useEffect(()=>{if(thread.current)thread.current.scrollTop=thread.current.scrollHeight},[messages]);
   const [input, setInput] = useState('');
-  const [attachment, setAttachment] = useState(null);
-  const [readingFile, setReadingFile] = useState(false);
   const [listening, setListening] = useState(false);
   const [speechState, setSpeechState] = useState(null);
   const [error, setError] = useState('');
   const speechRef = useRef(null);
   const recognitionRef = useRef(null);
-  const uploadRef = useRef(null);
   useEffect(() => {
     speechRef.current = createSpeechPlayback(window, setSpeechState, setError);
     return () => { recognitionRef.current?.abort(); speechRef.current?.stop(); };
@@ -318,28 +311,6 @@ export default function AskBodhi() {
     }
   };
 
-  const pickDocument = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    const kind = /\.pdf$/i.test(file.name) ? 'pdf' : /\.(txt|md)$/i.test(file.name) ? 'text' : '';
-    if (!kind || file.size > 2 * 1024 * 1024 || !file.size) {
-      setError('Choose a PDF, TXT or Markdown file up to 2 MB.');
-      return;
-    }
-    setReadingFile(true);
-    try {
-      const data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1]);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      setAttachment({ kind, data, name: file.name });
-    } catch { setError('Could not read the file.'); }
-    finally { setReadingFile(false); }
-  };
-
   const dictate = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) { setError('Voice dictation is not supported by this browser.'); return; }
@@ -363,7 +334,7 @@ export default function AskBodhi() {
   const handleSend = async (event) => {
     event.preventDefault();
     const content = input.trim();
-    if (!content || loading || initializing || readingFile || listening) return;
+    if (!content || loading || initializing || listening) return;
 
     setError('');
     setInput('');
@@ -372,7 +343,7 @@ export default function AskBodhi() {
     const temporaryId = `temp-${Date.now()}`;
     setMessages((previous) => [
       ...previous,
-      { id: temporaryId, sender: 'user', text: content, time: 'Just now' },
+      { id: temporaryId, sender: 'user', text: content, time: formatTime(new Date()) },
     ]);
 
     let activeChatId = chatId;
@@ -388,7 +359,7 @@ export default function AskBodhi() {
 
       const result = await request(`/api/student/chats/${activeChatId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ content, ...(attachment ? { attachment: {kind: attachment.kind, data: attachment.data} } : {}) }),
+        body: JSON.stringify({ content }),
       });
 
       setMessages((previous) => [
@@ -407,7 +378,6 @@ export default function AskBodhi() {
           metadata: result.assistant_message.message_metadata,
         },
       ]);
-      setAttachment(null);
       await refreshChatList();
     } catch (err) {
       // If creating a new chat succeeded but saving its first message failed,
@@ -888,13 +858,7 @@ export default function AskBodhi() {
         </dialog>
       )}
 
-      {attachment && <div className="px-3 py-2 border-t text-xs text-slate-600 flex gap-2 items-center">
-        <span className="truncate flex-1">Attached: {attachment.name} — shared with AI for this message only. Avoid sensitive information.</span>
-        <button type="button" disabled={loading} onClick={() => setAttachment(null)} className="text-red-600">Remove</button>
-      </div>}
       <form onSubmit={handleSend} className="compose flex gap-2">
-        <input ref={uploadRef} type="file" accept=".pdf,.txt,.md" className="hidden" onChange={pickDocument}/>
-        <button type="button" aria-label="Attach document" title="Attach PDF or text" disabled={loading || readingFile} onClick={() => uploadRef.current?.click()} className="border rounded-lg px-2 text-sm">{readingFile ? '…' : <Paperclip size={18}/>}</button>
         <button type="button" aria-label="Voice dictation" title="Uses your browser speech service; audio may be processed by its provider" disabled={loading} onClick={dictate} className="border rounded-lg px-2 text-sm">{listening ? <Square size={16}/> : <Mic size={18}/>}</button>
         <input
           type="text"
@@ -906,7 +870,7 @@ export default function AskBodhi() {
         />
         <button
           type="submit"
-          disabled={loading || initializing || readingFile || listening || !input.trim()}
+          disabled={loading || initializing || listening || !input.trim()}
           className="px-5 py-2.5 bg-blue-900 text-white rounded-xl hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed font-medium text-sm flex items-center gap-2"
         >
           <span className="sr-only">Send</span>
