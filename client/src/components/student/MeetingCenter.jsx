@@ -81,7 +81,7 @@ export default function MeetingCenter() {
           className={`pb-3 text-sm font-semibold capitalize border-b-2 ${filter === tab ? 'border-blue-900 text-blue-900' : 'border-transparent text-slate-500'}`}>{tab}</button>)}
       </div>
       {error && <p className="p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</p>}
-      {loading ? <p className="text-sm text-slate-500">Loading your appointments…</p> :
+      {loading ? <p role="status" className="skeleton text-sm text-slate-500">Loading your appointments…</p> :
         visible.length === 0 ? <div className="p-8 text-center bg-white rounded-xl border text-sm text-slate-500">No appointments in this view yet. Ask Bodhi to find a faculty member and book a slot.</div> :
         <div className="grid gap-4">{visible.map((a) => (
           <article key={a.id} className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm">

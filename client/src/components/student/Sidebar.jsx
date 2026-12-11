@@ -40,7 +40,7 @@ export default function Sidebar({ activeTab, setActiveTab }) {
 
           return (
             <button
-              key={item.id}
+              aria-current={isActive ? "page" : undefined} key={item.id}
               onClick={() => setActiveTab(item.id)}
               className={`w-full flex items-center justify-between p-3 rounded-xl transition-all text-left ${
                 isActive

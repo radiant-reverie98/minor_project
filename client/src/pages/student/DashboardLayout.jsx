@@ -97,7 +97,7 @@ const studentInfo = {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
+    <div className="portal bg-slate-100 flex flex-col font-sans text-slate-800">
 
       {/* Navbar */}
       <Navbar
@@ -106,7 +106,7 @@ const studentInfo = {
       />
 
       {/* Dashboard Layout */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-hidden max-w-7xl w-full mx-auto p-4 md:p-6 gap-6">
+      <div className="portal-body">
 
         {/* Sidebar */}
         <Sidebar
@@ -115,7 +115,7 @@ const studentInfo = {
         />
 
         {/* Main Content */}
-        <main className="flex-1 overflow-y-auto min-w-0">
+        <main key={activeTab} className="flex-1 overflow-y-auto min-w-0">
           {renderScreen()}
         </main>
 

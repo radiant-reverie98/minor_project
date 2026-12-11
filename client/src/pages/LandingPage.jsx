@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { 
   Sparkles, 
   BookOpen, 
-  Calendar, 
   Clock, 
   Search, 
   CheckCircle2, 
@@ -11,15 +10,11 @@ import {
   Users, 
   GraduationCap, 
   Building2, 
-  MessageSquare, 
   FileText, 
   Menu,
   X,
-  ChevronRight,
   ShieldCheck,
   ChevronDown,
-  User,
-  Check,
   CalendarCheck
 } from 'lucide-react';
 
@@ -91,14 +86,14 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans antialiased">
+    <div className="landing min-h-screen bg-slate-50 text-slate-800 font-sans antialiased">
       
       {/* ==================== 1. NAVBAR ==================== */}
       <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200 transition-all">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between">
           
           {/* Logo */}
-          <div className="flex items-center gap-3 cursor-pointer">
+          <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-blue-900 flex items-center justify-center text-white shadow-md shadow-blue-900/10">
               <GraduationCap className="h-6 w-6 text-blue-200" />
             </div>
@@ -109,6 +104,7 @@ export default function LandingPage() {
             </div>
           </div>
 
+          <nav className="hidden lg:flex gap-9 text-sm font-semibold text-slate-600"><a href="#how-it-works">How it works</a><a href="#for-users">For campus</a><a href="#features">Features</a><a href="#faqs">FAQs</a></nav>
           {/* Login Dropdown */}
           <div className="hidden md:flex items-center gap-3">
             <div className="relative" ref={loginRef}>
@@ -191,57 +187,42 @@ export default function LandingPage() {
           <div className="grid lg:grid-cols-12 gap-12 items-center">
             
             {/* Hero Text */}
-            <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
+            <div className="min-w-0 lg:col-span-6 space-y-6 text-center lg:text-left">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-100/80 text-blue-900 text-xs sm:text-sm font-semibold">
                 <Sparkles className="w-4 h-4 text-blue-700" />
-                <span>Smart Academic Guidance & Consultation Platform</span>
+                <span>Bodhi · Your academic assistant</span>
               </div>
 
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 leading-[1.15]">
-                Instant Academic Answers.{' '}
-                <span className="text-blue-900">Seamless Faculty Meetings.</span>
+                Ask a question.<br/>
+                <span className="text-blue-900">Meet your mentor.</span>
               </h1>
 
               <p className="text-slate-600 text-base sm:text-lg max-w-2xl mx-auto lg:mx-0 leading-relaxed">
-                Empower your campus with an intelligent portal that resolves course and university queries instantly using official resources, while organizing faculty consultation hours without the back-and-forth emails.
+                Get answers from university resources, discover faculty who share your interests, and request a time to meet.
               </p>
 
               {/* Action Buttons */}
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4">
                 <a
-                  href="#interactive-demo"
+                  href="/login/student"
                   className="w-full sm:w-auto px-7 py-3.5 rounded-lg font-semibold bg-blue-900 hover:bg-blue-800 text-white shadow-md transition-all flex items-center justify-center gap-2"
                 >
-                  <span>Try Demo Simulator</span>
+                  <span>Student sign in</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
                 <a
-                  href="#for-users"
+                  href="#interactive-demo"
                   className="w-full sm:w-auto px-7 py-3.5 rounded-lg font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition-all flex items-center justify-center gap-2"
                 >
-                  <span>Explore Features</span>
+                  <span>Explore the demo</span>
                 </a>
               </div>
 
-              {/* Trust Badges */}
-              <div className="pt-8 border-t border-slate-200/80 grid grid-cols-3 gap-4 text-center lg:text-left">
-                <div>
-                  <div className="text-2xl font-extrabold text-blue-900">Instant</div>
-                  <div className="text-xs font-medium text-slate-500">Query Resolution</div>
-                </div>
-                <div>
-                  <div className="text-2xl font-extrabold text-blue-900">1-Click</div>
-                  <div className="text-xs font-medium text-slate-500">Office Hour Booking</div>
-                </div>
-                <div>
-                  <div className="text-2xl font-extrabold text-blue-900">100%</div>
-                  <div className="text-xs font-medium text-slate-500">Official Resource Accuracy</div>
-                </div>
-              </div>
+              <Link className="inline-flex gap-2 items-center text-sm font-semibold text-blue-900" to="/login/faculty">Faculty sign in <ArrowRight size={16}/></Link>
             </div>
-
             {/* Interactive Product Mock Preview */}
-            <div className="lg:col-span-5" id="interactive-demo">
+            <div className="min-w-0 lg:col-span-6" id="interactive-demo">
               <div className="bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
                 
                 {/* Mock Header */}
@@ -310,7 +291,7 @@ export default function LandingPage() {
                       <div className="flex items-center gap-1 text-[11px] font-medium text-slate-600">
                         <Clock className="w-3.5 h-3.5 text-blue-700" />
                         <span>{currentScenario.faculty.slot}</span>
-                      </div>
+                      </div><button onClick={handleBookSlot} className="rounded-lg bg-blue-900 text-white px-3 py-2 text-xs" disabled={bookingSuccess}>{bookingSuccess?'Demo request sent':'Try booking'}</button>
 
                     </div>
                   </div>

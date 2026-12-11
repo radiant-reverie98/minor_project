@@ -57,7 +57,7 @@ export default function UpcomingMeetings() {
         <button onClick={() => load()} className="px-3 py-2 border rounded-lg text-sm flex items-center gap-2"><RefreshCw className="w-4 h-4"/>Refresh</button>
       </div>
       {error && <p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
-      {loading ? <p className="text-sm text-slate-500">Loading appointments…</p> :
+      {loading ? <p role="status" className="skeleton text-sm text-slate-500">Loading appointments…</p> :
         meetings.length === 0 ? <div className="bg-white border rounded-xl p-8 text-center text-sm text-slate-500">No appointment requests yet. Your available slots can be booked by students through Bodhi.</div> :
         <div className="grid gap-4">{meetings.map((meeting) => (
           <article key={meeting.id} className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-4">

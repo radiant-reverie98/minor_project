@@ -22,13 +22,13 @@ export default function FacultyDashboardLayout({ faculty, onLogout }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
+    <div className="portal bg-slate-100 flex flex-col font-sans text-slate-800">
       <FacultyNavbar faculty={faculty} onLogout={onLogout} />
 
-      <div className="flex-1 flex flex-col md:flex-row overflow-hidden max-w-7xl w-full mx-auto p-4 md:p-6 gap-6">
+      <div className="portal-body">
         <FacultySidebar activeTab={activeTab} setActiveTab={setActiveTab} />
         
-        <main className="flex-1 overflow-y-auto">
+        <main key={activeTab} className="flex-1 overflow-y-auto">
           {renderScreen()}
         </main>
       </div>

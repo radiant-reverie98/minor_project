@@ -1,57 +1,54 @@
 import React, { useState } from 'react';
-import { Upload, FileText, Plus, Edit, Trash2, Cpu, CheckCircle } from 'lucide-react';
+import { Upload, FileText, Plus, Trash2, Cpu, CheckCircle } from 'lucide-react';
 
 export default function ResourceCenter() {
-  const [resources, setResources] = useState([
-    {
-      id: 1,
-      title: 'DBMS Unit 3 - Normalization & Indexing',
-      type: 'PDF Document',
-      size: '2.4 MB',
-      updatedAt: 'Oct 28, 2026',
-      ragStatus: 'Indexed'
-    },
-    {
-      id: 2,
-      title: 'CS Semester 5 Consultation Timetable Rules',
-      type: 'Text File',
-      size: '18 KB',
-      updatedAt: 'Oct 20, 2026',
-      ragStatus: 'Indexed'
+  const [resources, setResources] = useState([]);
+  const [error,setError]=useState('');
+  const addFile = file => {
+    if(!file) return;
+    if(!/\.(pdf|docx?|txt)$/i.test(file.name)||file.size>10485760){
+      setError('Choose a PDF, Word or text file up to 10 MB.');return;
     }
-  ]);
-
+    setError('');
+    setResources(prev=>[{id:crypto.randomUUID?.() ?? String(Date.now() + Math.random()),title:file.name,file,type:file.name.split('.').pop().toUpperCase(),size:Math.ceil(file.size/1024)+' KB',updatedAt:'Just now',ragStatus:'Local'},...prev]);
+  };
+  const download = item => {
+    const url=URL.createObjectURL(item.file);
+    const link=document.createElement('a');
+    link.href=url;link.download=item.title;link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
   const [textInputTitle, setTextInputTitle] = useState('');
   const [textContent, setTextContent] = useState('');
 
   const handleAddTextResource = (e) => {
     e.preventDefault();
-    if (!textInputTitle || !textContent) return;
+    if (!textInputTitle.trim() || !textContent.trim()) return;
 
     const newRes = {
       id: Date.now(),
       title: textInputTitle,
       type: 'Text File',
-      size: `${Math.round(textContent.length / 100)} KB`,
+      size: `${Math.ceil(new Blob([textContent]).size / 1024)} KB`,
       updatedAt: 'Just now',
-      ragStatus: 'Indexing...'
+      file: new Blob([textContent],{type:'text/plain'}),ragStatus: 'Local'
     };
 
-    setResources([newRes, ...resources]);
+    setResources(prev => [newRes, ...prev]);
     setTextInputTitle('');
     setTextContent('');
   };
 
   const handleDelete = (id) => {
-    setResources(resources.filter((r) => r.id !== id));
+    setResources(prev => prev.filter((r) => r.id !== id));
   };
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-slate-900">Resource Center (RAG Feeder)</h1>
+        <h1 className="text-xl font-bold text-slate-900">Resource Center</h1>
         <p className="text-sm text-slate-500">
-          Upload PDF notes, syllabus files, or paste custom rules. Content uploaded here feeds into Bodhi AI.
+          Prepare files and notes locally. Download drafts before leaving this tab. Publishing to Bodhi is unavailable.
         </p>
       </div>
 
@@ -60,15 +57,15 @@ export default function ResourceCenter() {
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <Plus className="w-4 h-4 text-blue-900" />
-            <span>Add / Upload Resource</span>
+            <span>Prepare a resource</span>
           </h2>
 
           {/* Drag & Drop Box */}
-          <div className="border-2 border-dashed border-slate-200 hover:border-blue-900/40 rounded-xl p-6 text-center bg-slate-50/50 cursor-pointer transition-all">
-            <Upload className="w-8 h-8 text-blue-900 mx-auto mb-2" />
-            <p className="text-xs font-bold text-slate-700">Click or drag PDF / DOCX file to upload</p>
+          <label onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();addFile(e.dataTransfer.files[0])}} className="block focus-within:ring-2 border-2 border-dashed border-slate-200 hover:border-blue-900/40 rounded-xl p-6 text-center bg-slate-50/50 cursor-pointer transition-all">
+            <input type="file" className="sr-only" accept=".pdf,.doc,.docx,.txt" onChange={e=>{addFile(e.target.files[0]);e.target.value=''}}/><Upload className="w-8 h-8 text-blue-900 mx-auto mb-2" />
+            <p className="text-xs font-bold text-slate-700">Choose a file or drag it here</p>
             <p className="text-[11px] text-slate-400 mt-1">Supports PDF, DOC, TXT up to 10MB</p>
-          </div>
+          </label>{error&&<p role="alert">{error}</p>}
 
           <div className="relative flex py-1 items-center">
             <div className="flex-grow border-t border-slate-200"></div>
@@ -101,11 +98,11 @@ export default function ResourceCenter() {
             </div>
 
             <button
-              type="submit"
+              type="submit" disabled={!textInputTitle.trim() || !textContent.trim()}
               className="w-full py-2.5 bg-blue-900 text-white rounded-xl text-xs font-semibold hover:bg-blue-800 flex items-center justify-center gap-2 transition-colors"
             >
               <Cpu className="w-4 h-4" />
-              <span>Feed Content to RAG Pipeline</span>
+              <span>Save text draft</span>
             </button>
           </form>
         </div>
@@ -114,11 +111,11 @@ export default function ResourceCenter() {
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <FileText className="w-4 h-4 text-blue-900" />
-            <span>Active RAG Knowledge Base Files</span>
+            <span>Session drafts</span>
           </h2>
 
           <div className="space-y-3">
-            {resources.map((res) => (
+            {!resources.length&&<p className="text-sm text-slate-500">Your files and notes will appear here.</p>}{resources.map((res) => (
               <div
                 key={res.id}
                 className="p-4 rounded-xl border border-slate-200 hover:border-slate-300 bg-slate-50/50 flex items-center justify-between gap-3 transition-all"
@@ -128,7 +125,7 @@ export default function ResourceCenter() {
                     <FileText className="w-4 h-4" />
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold text-slate-900 leading-tight">{res.title}</h4>
+                    <h4 className="text-xs font-bold text-slate-900 leading-tight"><button className="underline text-left break-all" onClick={()=>download(res)}>Download {res.title}</button></h4>
                     <p className="text-[11px] text-slate-400 mt-1">
                       {res.type} • {res.size} • Updated {res.updatedAt}
                     </p>
@@ -141,7 +138,7 @@ export default function ResourceCenter() {
                     {res.ragStatus}
                   </span>
                   <button
-                    onClick={() => handleDelete(res.id)}
+                    aria-label="Delete draft" onClick={() => handleDelete(res.id)}
                     className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />

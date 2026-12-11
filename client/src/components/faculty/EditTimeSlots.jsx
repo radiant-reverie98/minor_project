@@ -77,7 +77,7 @@ export default function EditTimeSlots() {
       </div>
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
         <h2 className="font-bold text-slate-900">Slots for {selectedDate}</h2>
-        {loading ? <p className="text-sm text-slate-500">Loading…</p> :
+        {loading ? <p role="status" className="skeleton text-sm text-slate-500">Loading…</p> :
           slots.length === 0 ? <p className="text-sm text-slate-500">No slots added for this date.</p> :
           slots.map(slot => <div key={slot.id} className="flex flex-wrap items-center justify-between gap-3 border rounded-xl p-3">
             <div className="flex items-center gap-3"><Clock className="w-4 h-4 text-blue-900"/>

@@ -30,8 +30,6 @@ export default function Login() {
 
   const [toastMessage, setToastMessage] = useState(null);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
-  const [resetEmail, setResetEmail] = useState('');
-  const [resetSubmitted, setResetSubmitted] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   // ==================== STUDENT LOGIN ====================
@@ -112,39 +110,9 @@ export default function Login() {
     }
   };
 
-  // ==================== FORGOT PASSWORD ====================
-  const handleResetSubmit = (e) => {
-    e.preventDefault();
-
-    if (!resetEmail.trim()) {
-      return;
-    }
-
-    setResetSubmitted(true);
-
-    // Frontend demonstration only.
-    // Connect this to your actual password-reset backend endpoint.
-    setTimeout(() => {
-      setResetSubmitted(false);
-      setShowForgotPassword(false);
-
-      setToastMessage({
-        type: 'info',
-        title: 'Reset Instructions',
-        desc: 'If your email is registered, password recovery instructions will be sent.',
-      });
-
-      setResetEmail('');
-
-      setTimeout(() => {
-        setToastMessage(null);
-      }, 4000);
-    }, 1000);
-  };
-
   // ==================== MAIN UI ====================
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans antialiased flex flex-col justify-between relative">
+    <div className="auth min-h-screen bg-slate-50 text-slate-800 font-sans antialiased flex flex-col justify-between relative">
 
       {/* ==================== TOAST NOTIFICATION ==================== */}
       {toastMessage && (
@@ -262,7 +230,7 @@ export default function Login() {
                     </h4>
 
                     <p className="text-[11px] text-blue-200/80 mt-0.5">
-                      Verified answers directly from approved syllabus and
+                      Answers based on available syllabus and
                       lecture documents.
                     </p>
                   </div>
@@ -312,7 +280,7 @@ export default function Login() {
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
 
               <span>
-                Secured by Single Sign-On (SSO) Protocol
+                University account sign-in
               </span>
             </div>
 
@@ -386,7 +354,6 @@ export default function Login() {
                       type="button"
                       onClick={() => {
                         setShowForgotPassword(true);
-                        setResetSubmitted(false);
                       }}
                       className="text-xs font-semibold text-blue-900 hover:underline"
                     >
@@ -509,7 +476,7 @@ export default function Login() {
 
               <button
                 type="button"
-                onClick={() => setShowForgotPassword(false)}
+                aria-label="Close recovery help" onClick={() => setShowForgotPassword(false)}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
@@ -517,75 +484,8 @@ export default function Login() {
 
             </div>
 
-            {/* Reset Success */}
-            {resetSubmitted ? (
-              <div className="py-6 text-center space-y-3">
-
-                <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-6 h-6" />
-                </div>
-
-                <h4 className="text-sm font-bold text-slate-900">
-                  Recovery Email Sent
-                </h4>
-
-                <p className="text-xs text-slate-600 max-w-xs mx-auto leading-relaxed">
-                  We've sent reset instructions to{' '}
-                  <span className="font-semibold text-slate-800">
-                    {resetEmail}
-                  </span>{' '}
-                  if it matches an active student record.
-                </p>
-
-              </div>
-            ) : (
-
-              /* Reset Form */
-              <form onSubmit={handleResetSubmit} className="space-y-4">
-
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Enter your registered university email address. Password
-                  recovery instructions will be sent if the account exists.
-                </p>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
-                    University Email Address
-                  </label>
-
-                  <input
-                    type="email"
-                    required
-                    value={resetEmail}
-                    onChange={(e) => setResetEmail(e.target.value)}
-                    placeholder="student.name@university.edu"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-900/20 focus:border-blue-900"
-                  />
-                </div>
-
-                {/* Modal Buttons */}
-                <div className="flex items-center justify-end gap-2 pt-2">
-
-                  <button
-                    type="button"
-                    onClick={() => setShowForgotPassword(false)}
-                    className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 rounded-lg"
-                  >
-                    Cancel
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={resetSubmitted}
-                    className="px-4 py-2 text-xs font-bold bg-blue-900 text-white hover:bg-blue-800 rounded-lg shadow-sm disabled:opacity-70"
-                  >
-                    Send Recovery Link
-                  </button>
-
-                </div>
-
-              </form>
-            )}
+            <p className="text-sm leading-relaxed text-slate-600">For access recovery, contact your university IT support team with your registered email address or student ID. Self-service password reset is not currently available.</p>
+            <button type="button" onClick={() => setShowForgotPassword(false)} className="w-full py-3 rounded-xl bg-blue-900 text-white font-semibold">Back to sign in</button>
 
           </div>
         </div>
@@ -601,17 +501,12 @@ export default function Login() {
           </span>
 
           <div className="flex gap-4 text-slate-500">
-            <a
-              href="#"
-              className="hover:underline"
-            >
-              University IT Support
-            </a>
+            <button type="button" onClick={() => setShowForgotPassword(true)} className="hover:underline">University IT Support</button>
 
             <span>•</span>
 
             <a
-              href="#"
+              href="/privacy-policy.html" target="_blank" rel="noopener noreferrer"
               className="hover:underline"
             >
               Privacy Policy

@@ -12,7 +12,7 @@ import {
     Home,
 } from 'lucide-react';
 
-export default function FacultyLogin({ onLoginSuccess, onSwitchToStudent }) {
+export default function FacultyLogin({ onLoginSuccess }) {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -85,7 +85,7 @@ export default function FacultyLogin({ onLoginSuccess, onSwitchToStudent }) {
     };
 
     return (
-        <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
+        <div className="auth min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
 
             {/* Header */}
             <header className="bg-white border-b border-slate-200 py-3.5 px-4 sm:px-8">
@@ -194,7 +194,7 @@ export default function FacultyLogin({ onLoginSuccess, onSwitchToStudent }) {
 
                                     <button
                                         type="button"
-                                        onClick={() => setShowPassword(!showPassword)}
+                                        aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword(!showPassword)}
                                         className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                                     >
                                         {showPassword ? (
@@ -272,36 +272,11 @@ export default function FacultyLogin({ onLoginSuccess, onSwitchToStudent }) {
                         </h3>
 
                         <p className="text-xs text-slate-500 leading-relaxed">
-                            Enter your official faculty email address to receive
-                            password reset instructions from the university domain server.
+                            Contact your university IT support team with your official faculty email address or staff ID. Self-service password reset is not currently available.
                         </p>
-
-                        <input
-                            type="email"
-                            placeholder="faculty@mbm.ac.in"
-                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-900/20 focus:border-blue-900"
-                        />
-
-                        <div className="flex gap-2 pt-2">
-                            <button
-                                type="button"
-                                onClick={() => setShowForgotModal(false)}
-                                className="flex-1 py-2 bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-200 transition-colors"
-                            >
-                                Cancel
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    alert('Reset instructions sent to your official email.');
-                                    setShowForgotModal(false);
-                                }}
-                                className="flex-1 py-2 bg-blue-900 text-white text-xs font-semibold rounded-lg hover:bg-blue-800 transition-colors"
-                            >
-                                Send Link
-                            </button>
-                        </div>
+                        <button type="button" onClick={() => setShowForgotModal(false)} className="w-full py-3 bg-blue-900 text-white text-sm font-semibold rounded-xl">
+                            Back to sign in
+                        </button>
 
                     </div>
                 </div>

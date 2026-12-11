@@ -1,13 +1,13 @@
 
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 
 import Login from '../pages/student/Login';
 import FacultyLogin from '../pages/faculty/Login';
 import LandingPage from '../pages/LandingPage';
 
-import FacultyDashboardLayout from '../pages/faculty/FacultyDashboardLayout';
-import DashboardLayout from '../pages/student/DashboardLayout';
+const FacultyDashboardLayout = lazy(() => import('../pages/faculty/FacultyDashboardLayout'));
+const DashboardLayout = lazy(() => import('../pages/student/DashboardLayout'));
 
 // ==================== STUDENT STORAGE ====================
 const getStudentFromStorage = () => {
@@ -218,6 +218,7 @@ function Router() {
 
     // ==================== ROUTES ====================
     return (
+        <Suspense fallback={<div role="status" className="min-h-screen grid place-items-center text-blue-900 font-semibold">Loading your workspace…</div>}>
         <Routes>
 
             {/* ==================== LANDING PAGE ==================== */}
@@ -320,6 +321,7 @@ function Router() {
             />
 
         </Routes>
+        </Suspense>
     );
 }
 

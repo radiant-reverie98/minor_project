@@ -1,9 +1,11 @@
+import Discover from './Discover'
+import { X, Paperclip, Mic, History, Square, ArrowUpRight, CalendarDays, BookOpenText, Compass } from 'lucide-react'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import AgentWorkspace from './AgentWorkspace';
 import { createSpeechPlayback } from './speechPlayback.mjs';
-import { Send, Sparkles, FileText, UserCheck, Loader2, Plus, AlertCircle, Trash2, Pencil } from 'lucide-react';
+import { Send, Sparkles, FileText, UserCheck, Loader2, AlertCircle, Trash2, Pencil } from 'lucide-react';
 
 const SLOTS_PER_PAGE = 5;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
@@ -23,13 +25,17 @@ function formatTime(value) {
 }
 
 export default function AskBodhi() {
+  const composer = useRef(null);
   const [chatId, setChatId] = useState(null);
   const [messages, setMessages] = useState([]);
+  const thread = useRef(null);
+  useEffect(()=>{if(thread.current)thread.current.scrollTop=thread.current.scrollHeight},[messages]);
   const [input, setInput] = useState('');
   const [attachment, setAttachment] = useState(null);
   const [readingFile, setReadingFile] = useState(false);
   const [listening, setListening] = useState(false);
   const [speechState, setSpeechState] = useState(null);
+  const [error, setError] = useState('');
   const speechRef = useRef(null);
   const recognitionRef = useRef(null);
   const uploadRef = useRef(null);
@@ -40,13 +46,30 @@ export default function AskBodhi() {
   useEffect(() => { speechRef.current?.stop(); }, [chatId]);
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(true);
-  const [error, setError] = useState('');
   const [chatList, setChatList] = useState([]);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const historyMenu = useRef(null);
+  useEffect(() => {
+    if (!chatMenuOpen) return;
+    const onPointer = event => {
+      if (!historyMenu.current?.contains(event.target)) setChatMenuOpen(false);
+    };
+    const onKey = event => { if (event.key === 'Escape') setChatMenuOpen(false); };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [chatMenuOpen]);
   const [chatActionBusy, setChatActionBusy] = useState(false);
   const [chatDialog, setChatDialog] = useState(null);
   const [chatDialogValue, setChatDialogValue] = useState('');
   const [bookingFaculty, setBookingFaculty] = useState(null);
+  const bookingDialog = useRef(null);
+  useEffect(() => {
+    if (bookingFaculty && !bookingDialog.current?.open) bookingDialog.current?.showModal();
+  }, [bookingFaculty]);
   const [bookingSlots, setBookingSlots] = useState([]);
   const [selectedSlot, setSelectedSlot] = useState('');
   const [slotPage, setSlotPage] = useState(0);
@@ -55,6 +78,11 @@ export default function AskBodhi() {
   const slotOffset = currentSlotPage * SLOTS_PER_PAGE;
   const visibleSlots = bookingSlots.slice(slotOffset, slotOffset + SLOTS_PER_PAGE);
   const selectedBookingSlot = bookingSlots.find((slot) => String(slot.id) === selectedSlot);
+  const availableDates = [...new Set(bookingSlots.map(slot => slot.slot_date))];
+  const jumpToDate = date => {
+    const index = bookingSlots.findIndex(slot => slot.slot_date === date);
+    if (index >= 0) setSlotPage(Math.floor(index / SLOTS_PER_PAGE));
+  };
   const [bookingTopic, setBookingTopic] = useState('Academic guidance');
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingError, setBookingError] = useState('');
@@ -470,7 +498,7 @@ export default function AskBodhi() {
   };
 
   return (
-    <div className="h-full flex flex-col bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <div className="bodhi h-full flex flex-col bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-blue-900 text-white flex items-center justify-center">
@@ -482,11 +510,11 @@ export default function AskBodhi() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <AgentWorkspace request={request} />
+          <Discover request={request} openBooking={openBooking}/><AgentWorkspace request={request} />
           <span className="px-2.5 py-1 bg-green-100 text-green-700 text-xs font-semibold rounded-full border border-green-200">
             {loading ? 'Thinking...' : 'Ready'}
           </span>
-          <div className="relative">
+          <div className="relative" ref={historyMenu}>
             <button
               type="button"
               onClick={() => setChatMenuOpen((open) => !open)}
@@ -496,17 +524,11 @@ export default function AskBodhi() {
               aria-expanded={chatMenuOpen}
               className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-50"
             >
-              <Plus className="w-4 h-4" />
+              <History className="w-4 h-4" />
             </button>
             {chatMenuOpen && (
               <>
-                <button
-                  type="button"
-                  aria-label="Close conversations menu"
-                  className="fixed inset-0 z-20 cursor-default"
-                  onClick={() => setChatMenuOpen(false)}
-                />
-                <div className="absolute right-0 top-full mt-2 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                <div className="history-menu absolute right-0 top-full mt-2 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
                   <div className="px-3 py-2.5 border-b border-slate-100 flex items-center justify-between">
                     <span className="text-sm font-semibold text-slate-800">Your conversations</span>
                     <span className="text-xs text-slate-400">{chatList.length}</span>
@@ -573,11 +595,18 @@ export default function AskBodhi() {
         </div>
       </div>
 
-      <div className="flex-1 p-4 md:p-6 overflow-y-auto space-y-4 bg-slate-50/50">
+      <div ref={thread} className="thread flex-1 p-4 md:p-6 overflow-y-auto space-y-4 bg-slate-50/50" aria-busy={loading}>
+        {initializing && <p className="skeleton" role="status">Loading your conversations…</p>}
+        {!initializing && messages.length===1 && messages[0].id==='welcome' && <section className="starters">
+          <div className="star"><Sparkles size={30}/></div>
+          <h1>What would you like to explore?</h1>
+          <p>Ask Bodhi about your studies or plan a faculty consultation.</p>
+          <div className="ideas">{[[BookOpenText,'University policies','What are the placement eligibility requirements?'],[Compass,'Find a mentor','Recommend a faculty mentor for my project on '],[CalendarDays,'Plan a meeting','Show my upcoming appointments']].map(([Icon,title,prompt])=><button key={title} onClick={()=>{setInput(prompt);composer.current?.focus()}}><Icon size={21}/><strong>{title}</strong><ArrowUpRight size={15}/></button>)}</div>
+        </section>}
         {messages.map((msg) => (
           <div
             key={msg.id}
-            className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
+            className={`${msg.id==="welcome"?"welcome":""} flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
           >
             <div className={`max-w-2xl p-4 rounded-2xl text-sm ${
               msg.sender === 'user'
@@ -788,12 +817,11 @@ export default function AskBodhi() {
       )}
 
       {bookingFaculty && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white rounded-2xl shadow-xl p-5 space-y-4">
+        <dialog ref={bookingDialog} aria-labelledby="booking-title" onCancel={event=>{event.preventDefault();if(!bookingBusy)setBookingFaculty(null)}} className="booking-dialog bg-white space-y-4">
             <div className="flex items-start justify-between">
-              <div><h3 className="font-bold text-slate-900">Book a consultation</h3>
+              <div><h3 id="booking-title" className="text-xl font-bold text-slate-900">Book a consultation</h3>
                 <p className="text-sm text-slate-500">With {bookingFaculty.name}</p></div>
-              <button type="button" onClick={() => setBookingFaculty(null)} className="text-slate-500 hover:text-slate-900">✕</button>
+              <button type="button" aria-label="Close booking" disabled={bookingBusy} onClick={() => setBookingFaculty(null)} className="text-slate-500 hover:text-slate-900 p-2"><X size={18}/></button>
             </div>
             <label className="block text-xs font-semibold text-slate-600">Discussion topic
               <input value={bookingTopic} onChange={(e) => setBookingTopic(e.target.value)} maxLength={200}
@@ -801,9 +829,23 @@ export default function AskBodhi() {
             </label>
             <div className="space-y-2">
               <p className="text-xs font-semibold text-slate-600">Available slots (next 30 days)</p>
+              {availableDates.length > 0 && <>
+                <label className="flex items-center justify-between gap-2 text-sm text-blue-900 font-semibold"><CalendarDays size={18}/>Jump to date
+                  <select aria-label="Jump to available date" className="border rounded-lg p-2 min-w-0" value="" onChange={e=>jumpToDate(e.target.value)}>
+                    <option value="" disabled>Available dates</option>
+                    {availableDates.map(date=><option key={date} value={date}>{new Date(date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})}</option>)}
+                  </select>
+                </label>
+                <div className="booking-date-strip" aria-label="Available consultation dates">
+                  {availableDates.map(date => {
+                    const day = new Date(date+'T00:00:00');
+                    return <button key={date} type="button" aria-label={day.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})} aria-pressed={visibleSlots.some(slot=>slot.slot_date===date)} onClick={()=>jumpToDate(date)}><span>{day.toLocaleDateString('en-IN',{weekday:'short'})}</span><strong>{day.getDate()}</strong><span>{day.toLocaleDateString('en-IN',{month:'short'})}</span></button>;
+                  })}
+                </div>
+              </>}
               {visibleSlots.map((slot) => (
-                <label key={slot.id} className={`flex items-center justify-between p-3 border rounded-lg cursor-pointer ${String(slot.id) === selectedSlot ? 'border-blue-700 bg-blue-50' : 'border-slate-200'}`}>
-                  <span className="text-sm">{new Date(`${slot.slot_date}T00:00:00`).toLocaleDateString()} · {slot.start_time}–{slot.end_time}</span>
+                <label key={slot.id} className={`booking-slot flex items-center justify-between gap-2 p-3 border rounded-lg cursor-pointer ${String(slot.id) === selectedSlot ? 'border-blue-700 bg-blue-50' : 'border-slate-200'}`}>
+                  <span className="text-sm">{new Date(`${slot.slot_date}T00:00:00`).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})} · {slot.start_time.slice(0,5)}–{slot.end_time.slice(0,5)} IST</span>
                   <input type="radio" name="booking-slot" value={slot.id} checked={String(slot.id) === selectedSlot}
                     onChange={() => setSelectedSlot(String(slot.id))} />
                 </label>
@@ -837,30 +879,29 @@ export default function AskBodhi() {
             {bookingError && <p className="text-sm text-red-600">{bookingError}</p>}
             <p className="text-xs text-slate-500">Your request will remain pending until the faculty member responds.</p>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setBookingFaculty(null)} className="px-4 py-2 border rounded-lg text-sm">Cancel</button>
+              <button type="button" disabled={bookingBusy} onClick={() => setBookingFaculty(null)} className="px-4 py-2 border rounded-lg text-sm">Cancel</button>
               <button type="button" disabled={!selectedBookingSlot || bookingBusy} onClick={submitBooking}
                 className="px-4 py-2 bg-blue-900 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
                 {bookingBusy ? 'Sending…' : 'Request appointment'}
               </button>
             </div>
-          </div>
-        </div>
+        </dialog>
       )}
 
       {attachment && <div className="px-3 py-2 border-t text-xs text-slate-600 flex gap-2 items-center">
         <span className="truncate flex-1">Attached: {attachment.name} — shared with AI for this message only. Avoid sensitive information.</span>
         <button type="button" disabled={loading} onClick={() => setAttachment(null)} className="text-red-600">Remove</button>
       </div>}
-      <form onSubmit={handleSend} className="p-3 bg-white border-t border-slate-200 flex gap-2">
+      <form onSubmit={handleSend} className="compose flex gap-2">
         <input ref={uploadRef} type="file" accept=".pdf,.txt,.md" className="hidden" onChange={pickDocument}/>
-        <button type="button" aria-label="Attach document" title="Attach PDF or text" disabled={loading || readingFile} onClick={() => uploadRef.current?.click()} className="border rounded-lg px-2 text-sm">{readingFile ? '…' : 'Attach'}</button>
-        <button type="button" aria-label="Voice dictation" title="Uses your browser speech service; audio may be processed by its provider" disabled={loading} onClick={dictate} className="border rounded-lg px-2 text-sm">{listening ? 'Stop' : 'Mic'}</button>
+        <button type="button" aria-label="Attach document" title="Attach PDF or text" disabled={loading || readingFile} onClick={() => uploadRef.current?.click()} className="border rounded-lg px-2 text-sm">{readingFile ? '…' : <Paperclip size={18}/>}</button>
+        <button type="button" aria-label="Voice dictation" title="Uses your browser speech service; audio may be processed by its provider" disabled={loading} onClick={dictate} className="border rounded-lg px-2 text-sm">{listening ? <Square size={16}/> : <Mic size={18}/>}</button>
         <input
           type="text"
-          value={input}
+          ref={composer} aria-label="Message Bodhi" value={input}
           onChange={(event) => setInput(event.target.value)}
           disabled={loading || initializing}
-          placeholder="Ask Bodhi about university policies, resources, or faculty..."
+          placeholder="Ask Bodhi anything…"
           className="flex-1 min-w-0 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-900/20 focus:border-blue-900 disabled:opacity-60"
         />
         <button
@@ -868,7 +909,7 @@ export default function AskBodhi() {
           disabled={loading || initializing || readingFile || listening || !input.trim()}
           className="px-5 py-2.5 bg-blue-900 text-white rounded-xl hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed font-medium text-sm flex items-center gap-2"
         >
-          <span>Send</span>
+          <span className="sr-only">Send</span>
           <Send className="w-4 h-4" />
         </button>
       </form>
