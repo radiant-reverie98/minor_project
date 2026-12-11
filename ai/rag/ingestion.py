@@ -1,8 +1,9 @@
 
 import os
 import json
+from pathlib import Path
 
-from langchain_community.document_loaders import PyMuPDFLoader
+from langchain_community.document_loaders import PyPDFLoader
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
@@ -16,7 +17,10 @@ from config import (
     CHUNK_OVERLAP
 )
 
-# ------------------ HELPER FUNCTION FOR JSON DATA OF FACULTY --------------------- #
+
+# ============================================================
+# 1. HELPER FUNCTION: CONVERT FACULTY JSON INTO TEXT
+# ============================================================
 
 def faculty_to_text(record):
 
@@ -53,104 +57,200 @@ def faculty_to_text(record):
 
         value = record.get(key)
 
-        if value is not None:
-            if isinstance(value, list):
-                value = ", ".join(map(str, value))
+        if value is None or value == "":
+            continue
 
-            content.append(f"{label}: {value}")
+        if isinstance(value, (list, tuple)):
+            value = ", ".join(map(str, value))
+
+        elif isinstance(value, dict):
+            value = json.dumps(value, ensure_ascii=False)
+
+        content.append(f"{label}: {value}")
 
     return "\n".join(content)
 
-# --------------------------------
-# 1. Load PDF and JSON documents
-# --------------------------------
+
+# ============================================================
+# 2. LOAD PDF AND JSON DOCUMENTS
+# ============================================================
 
 def load_documents():
 
     documents = []
 
-    for filename in os.listdir(KNOWLEDGE_BASE_PATH):
+    knowledge_base = Path(KNOWLEDGE_BASE_PATH)
 
-        file_path = os.path.join(
-            KNOWLEDGE_BASE_PATH, filename
+    # Validate knowledge base directory
+    if not knowledge_base.exists():
+        raise FileNotFoundError(
+            f"Knowledge base directory does not exist: {knowledge_base}"
         )
 
+    if not knowledge_base.is_dir():
+        raise NotADirectoryError(
+            f"Knowledge base path is not a directory: {knowledge_base}"
+        )
+
+    files = sorted(knowledge_base.iterdir())
+
+    if not files:
+        print("Knowledge base directory is empty.")
+        return documents
+
+    for file_path in files:
+
+        if not file_path.is_file():
+            continue
+
+        filename = file_path.name
+
+        # ----------------------------------------------------
         # PDF DOCUMENTS
-        if filename.lower().endswith(".pdf"):
+        # ----------------------------------------------------
 
-            print(f"Loading PDF: {filename}")
+        if file_path.suffix.lower() == ".pdf":
 
-            loader = PyMuPDFLoader(file_path)
-            pdf_documents = loader.load()
+            print(f"\nLoading PDF: {filename}")
 
-            for doc in pdf_documents:
+            try:
+                # Use PyPDFLoader instead of PyMuPDFLoader.
+                # This avoids the native MuPDF DLL dependency.
+                loader = PyPDFLoader(str(file_path))
 
-                doc.metadata["source"] = filename
-                doc.metadata["document_type"] = "pdf"
+                pdf_documents = loader.load()
 
-            documents.extend(pdf_documents)
-
-        # JSON DOCUMENTS
-        elif filename.lower().endswith(".json"):
-
-            print(f"Loading JSON: {filename}")
-
-            with open(file_path, "r", encoding="utf-8") as file:
-                data = json.load(file)
-                print("JSON root type:", type(data))
-
-                if isinstance(data, dict):
-                    print("JSON root keys:", data.keys())
-
-                elif isinstance(data, list):
-                    print("Total faculty records:", len(data))
-
-            # Support both list and single-object JSON
-            if isinstance(data, dict):
-                records = data.get("faculty", [])
-            elif isinstance(data, list):
-                records = data
-            else:
-                records = []
-
-            print(f"Total faculty records found: {len(records)}")
-
-            for record in records:
-
-                if not isinstance(record, dict):
-                    print(f"Skipping invalid record in {filename}")
+                if not pdf_documents:
+                    print(f"Warning: No content extracted from {filename}")
                     continue
 
-                content = faculty_to_text(record)
+                for doc in pdf_documents:
 
-                documents.append(
-                    Document(
-                        page_content=content,
-                        metadata={
-                            "source": filename,
-                            "document_type": "json",
-                            "faculty_id": str(
-                                record.get("faculty_id", "")
-                            )
-                        }
-                    )
+                    doc.metadata["source"] = filename
+                    doc.metadata["document_type"] = "pdf"
+
+                documents.extend(pdf_documents)
+
+                print(
+                    f"Successfully loaded {len(pdf_documents)} pages "
+                    f"from {filename}"
                 )
+
+            except Exception as e:
+
+                print(f"Error loading PDF {filename}: {e}")
+                raise
+
+        # ----------------------------------------------------
+        # JSON DOCUMENTS
+        # ----------------------------------------------------
+
+        elif file_path.suffix.lower() == ".json":
+
+            print(f"\nLoading JSON: {filename}")
+
+            try:
+
+                with open(
+                    file_path,
+                    "r",
+                    encoding="utf-8"
+                ) as file:
+
+                    data = json.load(file)
+
+                print("JSON root type:", type(data).__name__)
+
+                # Support multiple JSON structures
+                if isinstance(data, dict):
+
+                    if isinstance(data.get("faculty"), list):
+                        records = data["faculty"]
+
+                    elif "faculty_id" in data or "name" in data:
+                        records = [data]
+
+                    else:
+                        records = []
+
+                elif isinstance(data, list):
+                    records = data
+
+                else:
+                    records = []
+
+                print(
+                    f"Total faculty records found: {len(records)}"
+                )
+
+                for record in records:
+
+                    if not isinstance(record, dict):
+                        print(
+                            f"Skipping invalid record in {filename}"
+                        )
+                        continue
+
+                    content = faculty_to_text(record)
+
+                    if not content.strip():
+                        print("Skipping empty faculty profile.")
+                        continue
+
+                    faculty_id = str(
+                        record.get("faculty_id", "")
+                    )
+
+                    documents.append(
+                        Document(
+                            page_content=content,
+                            metadata={
+                                "source": filename,
+                                "document_type": "json",
+                                "faculty_id": faculty_id
+                            }
+                        )
+                    )
+
+                print(
+                    f"Successfully processed {len(records)} "
+                    f"faculty records from {filename}"
+                )
+
+            except (json.JSONDecodeError, OSError) as e:
+
+                print(f"Error reading JSON {filename}: {e}")
+                raise
+
+        else:
+
+            print(f"Skipping unsupported file: {filename}")
 
     return documents
 
 
-# --------------------------------
-# 2. Split PDF documents
-# --------------------------------
+# ============================================================
+# 3. SPLIT DOCUMENTS INTO CHUNKS
+# ============================================================
 
 def split_documents(documents):
+
+    if not documents:
+        return []
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE,
         chunk_overlap=CHUNK_OVERLAP,
-        separators=["\n\n", "\n", ". ", " ", ""]
+        separators=[
+            "\n\n",
+            "\n",
+            ". ",
+            " ",
+            ""
+        ]
     )
 
+    # Separate PDF pages and JSON faculty profiles
     pdf_documents = [
         doc for doc in documents
         if doc.metadata.get("document_type") == "pdf"
@@ -161,24 +261,30 @@ def split_documents(documents):
         if doc.metadata.get("document_type") == "json"
     ]
 
-    # Split PDF pages into chunks
+    # Split PDF documents into smaller chunks
     pdf_chunks = splitter.split_documents(pdf_documents)
 
     # Keep individual faculty profiles intact
     json_chunks = json_documents
 
-    return pdf_chunks + json_chunks
+    chunks = pdf_chunks + json_chunks
+
+    return chunks
 
 
-# --------------------------------
-# 3. Generate embeddings
-# --------------------------------
+# ============================================================
+# 4. GENERATE EMBEDDINGS
+# ============================================================
 
 def create_embeddings():
 
+    print(f"Embedding model: {EMBEDDING_MODEL}")
+
     embeddings = HuggingFaceEmbeddings(
         model_name=EMBEDDING_MODEL,
-        model_kwargs={"device": "cpu"},
+        model_kwargs={
+            "device": "cpu"
+        },
         encode_kwargs={
             "normalize_embeddings": True
         }
@@ -187,58 +293,81 @@ def create_embeddings():
     return embeddings
 
 
-# --------------------------------
-# 4. Create FAISS vector store
-# --------------------------------
+# ============================================================
+# 5. CREATE AND SAVE FAISS VECTOR STORE
+# ============================================================
 
 def create_vector_store(chunks, embeddings):
 
     if not chunks:
-        raise ValueError("No document chunks available for indexing.")
+        raise ValueError(
+            "No document chunks available for indexing."
+        )
+
+    print("Generating embeddings and building FAISS index...")
 
     vector_store = FAISS.from_documents(
         documents=chunks,
         embedding=embeddings
     )
 
-    # Create directory if it does not exist
+    # Create vector store directory if it doesn't exist
     os.makedirs(
         VECTOR_STORE_PATH,
         exist_ok=True
     )
 
+    # Save FAISS index locally
     vector_store.save_local(
         VECTOR_STORE_PATH
     )
 
+    print("FAISS vector store saved successfully.")
+
     return vector_store
 
 
-# --------------------------------
-# 5. Main execution
-# --------------------------------
+# ============================================================
+# 6. MAIN EXECUTION
+# ============================================================
 
 def main():
 
     print("\n========== RAG INGESTION STARTED ==========\n")
 
-    # Load documents
+    # --------------------------------------------------------
+    # STEP 1: LOAD DOCUMENTS
+    # --------------------------------------------------------
+
     print("Step 1: Loading knowledge-base documents...")
 
     documents = load_documents()
 
     if not documents:
-        print("No PDF or JSON documents found!")
+
+        print("\nNo PDF or JSON documents found!")
         return
 
-    print(f"Total loaded documents/pages: {len(documents)}")
+    print(
+        f"\nTotal loaded documents/pages: {len(documents)}"
+    )
 
-    # Split documents
+    # --------------------------------------------------------
+    # STEP 2: SPLIT DOCUMENTS
+    # --------------------------------------------------------
+
     print("\nStep 2: Splitting documents...")
 
     chunks = split_documents(documents)
 
-    print(f"Total generated chunks: {len(chunks)}")
+    if not chunks:
+
+        print("No document chunks generated!")
+        return
+
+    print(
+        f"Total generated chunks: {len(chunks)}"
+    )
 
     # Count document types
     pdf_chunks = sum(
@@ -254,20 +383,49 @@ def main():
     print(f"PDF chunks: {pdf_chunks}")
     print(f"JSON profiles: {json_chunks}")
 
-    # Generate embeddings
+    # --------------------------------------------------------
+    # STEP 3: LOAD EMBEDDING MODEL
+    # --------------------------------------------------------
+
     print("\nStep 3: Loading embedding model...")
 
     embeddings = create_embeddings()
 
-    # Create vector store
+    print("Embedding model loaded successfully.")
+
+    # --------------------------------------------------------
+    # STEP 4: CREATE FAISS VECTOR STORE
+    # --------------------------------------------------------
+
     print("\nStep 4: Creating FAISS vector index...")
 
-    create_vector_store(chunks, embeddings)
+    create_vector_store(
+        chunks,
+        embeddings
+    )
+
+    # --------------------------------------------------------
+    # STEP 5: COMPLETION SUMMARY
+    # --------------------------------------------------------
 
     print("\n========== INGESTION COMPLETED ==========")
-    print(f"Total indexed chunks: {len(chunks)}")
-    print(f"Vector store saved at: {VECTOR_STORE_PATH}")
 
+    print(f"Total indexed chunks: {len(chunks)}")
+
+    print(f"PDF chunks indexed: {pdf_chunks}")
+
+    print(f"JSON faculty profiles indexed: {json_chunks}")
+
+    print(
+        f"Vector store saved at: {VECTOR_STORE_PATH}"
+    )
+
+    print("\nYour RAG knowledge base is ready!")
+
+
+# ============================================================
+# ENTRY POINT
+# ============================================================
 
 if __name__ == "__main__":
     main()
