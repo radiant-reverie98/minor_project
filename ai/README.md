@@ -144,3 +144,13 @@ The academic agent tests mock the LLM, retrieval and Crossref, test document
 filtering, preferences and scheduling constraints, and verify that restricted
 requests do not invoke tools. Live TiDB, Groq, Crossref and browser smoke tests
 require the configured application environment.
+
+## Staff and department contact queries
+
+Bodhi identifies direct role requests such as Training and Placement Officer,
+Admissions Cell officer and HOD separately from academic recommendations.
+It uses explicit name/role information in the approved indexed directory and
+placement guide, not similarity or academic rank to guess a role. Names and
+office locations are extracted without exposing personal email or phone data.
+If no named officer is verified, Bodhi says so. A new office or department
+request supersedes the previous conversation topic. No appointment is created.
