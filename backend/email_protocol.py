@@ -1,4 +1,4 @@
-"""Pure email configuration, message rendering and injectable SMTP transport."""
+"""Pure email configuration, message rendering and injectable SMTP / HTTPS transports."""
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -9,6 +9,7 @@ import os
 import re
 import smtplib
 import ssl
+import httpx
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -53,6 +54,8 @@ class Config:
     sender_name: str
     test_student: str = field(repr=False)
     test_faculty: str = field(repr=False)
+    transport: str = "smtp"
+    brevo_api_key: str = field(default="",repr=False)
 
 def config():
     mode = delivery_mode()
@@ -64,30 +67,41 @@ def config():
         raise ValueError("Use EMAIL_DELIVERY_MODE=test while shared WhatsApp development mode is enabled.")
     def value(key, default=""):
         return os.getenv(key, default).strip()
+    transport = value("EMAIL_TRANSPORT","smtp").lower()
+    brevo_key = value("EMAIL_BREVO_API_KEY")
     host = value("EMAIL_SMTP_HOST")
     security = value("EMAIL_SMTP_SECURITY","starttls").lower()
     errors = []
-    try:
-        port = int(value("EMAIL_SMTP_PORT", "465" if security == "ssl" else "587"))
-        if not 1 <= port <= 65535:
-            raise ValueError
-    except ValueError:
-        errors.append("EMAIL_SMTP_PORT (invalid port)")
-        port = 0
+    port = 0
+    if transport == "smtp":
+        try:
+            port = int(value("EMAIL_SMTP_PORT", "465" if security == "ssl" else "587"))
+            if not 1 <= port <= 65535:
+                raise ValueError
+        except ValueError:
+            errors.append("EMAIL_SMTP_PORT (invalid port)")
     username, password = value("EMAIL_SMTP_USERNAME"), value("EMAIL_SMTP_PASSWORD")
-    sender = value("EMAIL_FROM_ADDRESS",username)
+    sender = value("EMAIL_FROM_ADDRESS",username if transport == "smtp" else "")
     sender_name = value("EMAIL_FROM_NAME","FacultyConnect")
     fallback = value("EMAIL_TEST_RECIPIENT")
     student = value("EMAIL_TEST_STUDENT",fallback)
     faculty = value("EMAIL_TEST_FACULTY",fallback)
-    if not host or not re.fullmatch(r"[A-Za-z0-9.-]+",host):
-        errors.append("EMAIL_SMTP_HOST (missing or invalid hostname)")
-    if security not in ("ssl","starttls"):
-        errors.append("EMAIL_SMTP_SECURITY (ssl or starttls required)")
-    if not username:
-        errors.append("EMAIL_SMTP_USERNAME (missing)")
-    if not password:
-        errors.append("EMAIL_SMTP_PASSWORD (missing)")
+    if transport == "smtp":
+        if not host or not re.fullmatch(r"[A-Za-z0-9.-]+",host):
+            errors.append("EMAIL_SMTP_HOST (missing or invalid hostname)")
+        if security not in ("ssl","starttls"):
+            errors.append("EMAIL_SMTP_SECURITY (ssl or starttls required)")
+        if not username:
+            errors.append("EMAIL_SMTP_USERNAME (missing)")
+        if not password:
+            errors.append("EMAIL_SMTP_PASSWORD (missing)")
+    elif transport == "brevo":
+        if not brevo_key or any(c.isspace() for c in brevo_key) or not brevo_key.isascii():
+            errors.append("EMAIL_BREVO_API_KEY (missing or invalid API key)")
+        # Avoid keeping old SMTP credentials in the runtime config.
+        username = password = ""
+    else:
+        errors.append("EMAIL_TRANSPORT (smtp or brevo required)")
     if not deliverable_address(sender):
         errors.append("EMAIL_FROM_ADDRESS (invalid sender address)")
     if not sender_name or len(sender_name)>100 or "\r" in sender_name or "\n" in sender_name:
@@ -99,7 +113,7 @@ def config():
             errors.append("EMAIL_TEST_FACULTY or EMAIL_TEST_RECIPIENT (missing or invalid test address)")
     if errors:
         raise ValueError("Email configuration issues:\n- " + "\n- ".join(errors))
-    return Config(mode,host,port,security,username,password,sender,sender_name,student,faculty)
+    return Config(mode,host,port,security,username,password,sender,sender_name,student,faculty,transport,brevo_key if transport == "brevo" else "")
 
 def utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -195,7 +209,7 @@ def prepare_email(row, cfg, now, appt):
 def smtp_result(code):
     return ("retry" if 400 <= code < 500 else "failed", f"smtp_{code}" if 100 <= code <= 599 else "smtp_error")
 
-def send_message(cfg, message, recipient, smtp_factory=None):
+def send_smtp_message(cfg, message, recipient, smtp_factory=None):
     """TLS only. Retry explicit transient refusal, never ambiguous post-DATA failure."""
     server = None
     transmitting = False
@@ -239,6 +253,59 @@ def send_message(cfg, message, recipient, smtp_factory=None):
                 except OSError:
                     pass
 
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+def send_brevo_message(cfg, message, recipient, client=None):
+    """HTTPS transactional email. Never blindly retry an ambiguous POST."""
+    if not deliverable_address(recipient) or str(message["To"]) != recipient:
+        return "failed", "recipient_mismatch"
+    payload = {
+        "sender": {"name": cfg.sender_name, "email": cfg.sender},
+        "to": [{"email": recipient}],
+        "subject": str(message["Subject"]),
+        "htmlContent": message.get_body(preferencelist=("html",)).get_content(),
+        "textContent": message.get_body(preferencelist=("plain",)).get_content(),
+    }
+    headers = {"api-key": cfg.brevo_api_key, "accept": "application/json"}
+    try:
+        if client is None:
+            with httpx.Client(timeout=20, follow_redirects=False) as owned:
+                response = owned.post(BREVO_URL,headers=headers,json=payload)
+        else:
+            response = client.post(BREVO_URL,headers=headers,json=payload)
+    except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout):
+        return "retry", "brevo_connection_failed"
+    except httpx.HTTPError:
+        return "uncertain", "brevo_outcome_unknown"
+    code = response.status_code
+    if code == 429:
+        return "retry", "brevo_rate_limited"
+    if code in (401,403):
+        return "failed", "brevo_authentication_or_permission_failed"
+    if code >= 500 or code == 408:
+        return "uncertain", f"brevo_http_{code}"
+    if code != 201:
+        return "failed", f"brevo_http_{code}"
+    try:
+        message_id = response.json()["messageId"]
+        if not isinstance(message_id,str) or not message_id.strip():
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return "uncertain", "brevo_missing_message_id"
+    return "sent", None
+
+def send_message(cfg, message, recipient, smtp_factory=None, *, http_client=None):
+    if cfg.transport == "brevo":
+        return send_brevo_message(cfg,message,recipient,http_client)
+    return send_smtp_message(cfg,message,recipient,smtp_factory)
+
+SAFE_RETRY_ERRORS = frozenset({"smtp_connection_failed", "smtp_authentication_failed", "smtp_tls_failed"})
+
+def can_retry_failed_smtp(row, cfg, now, appointment):
+    # Only definite failures before SMTP DATA; never requeue sent or uncertain jobs.
+    return (row.state == "failed" and row.error_code in SAFE_RETRY_ERRORS
+            and prepare_email(row,cfg,now,appointment)[0] is not None)
+
 if __name__ == "__main__":
     from pathlib import Path
     from dotenv import load_dotenv
@@ -248,6 +315,6 @@ if __name__ == "__main__":
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     if cfg:
-        print(f"Email {cfg.mode} configuration is valid (format only; SMTP was not contacted).")
+        print(f"Email {cfg.mode} configuration is valid (format only; {cfg.transport} was not contacted).")
     else:
         print("Email delivery is disabled.")

@@ -123,3 +123,73 @@ class EmailTests(unittest.TestCase):
         self.assertEqual(send_message(self.cfg,msg,recipient,factory),("failed","smtp_authentication_failed"))
         factory.side_effect=TimeoutError("secret")
         self.assertEqual(send_message(self.cfg,msg,recipient,factory),("retry","smtp_connection_failed"))
+
+    def test_brevo_config_without_smtp_credentials(self):
+        with patch.dict(os.environ,{
+            "EMAIL_DELIVERY_MODE":"test","EMAIL_TRANSPORT":"brevo",
+            "EMAIL_BREVO_API_KEY":"fake-api-key","EMAIL_FROM_ADDRESS":"sender@gmail.com",
+            "EMAIL_TEST_RECIPIENT":"tester@gmail.com","EMAIL_SMTP_PORT":"invalid"
+        },clear=True):
+            cfg=config()
+            self.assertEqual(cfg.transport,"brevo")
+            self.assertEqual(cfg.username,"")
+            self.assertEqual(cfg.password,"")
+            self.assertNotIn("fake-api-key",repr(cfg))
+            with patch.dict(os.environ,{"EMAIL_BREVO_API_KEY":""}):
+                with self.assertRaisesRegex(ValueError,"EMAIL_BREVO_API_KEY"):
+                    config()
+
+    def test_brevo_https_payload_and_outcomes(self):
+        import httpx,json
+        with patch.dict(os.environ,{"EMAIL_TRANSPORT":"brevo","EMAIL_BREVO_API_KEY":"fake-secret-key",
+                                   "EMAIL_FROM_ADDRESS":"sender@gmail.com"}):
+            cfg=config()
+        row=NS(**self.jobs()[0])
+        msg,recipient,_=prepare_email(row,cfg,NOW,APPT)
+        calls=[]
+        def handle(request):
+            calls.append(request)
+            self.assertEqual(str(request.url),"https://api.brevo.com/v3/smtp/email")
+            self.assertEqual(request.headers["api-key"],"fake-secret-key")
+            body=json.loads(request.content)
+            self.assertEqual(body["sender"]["email"],"sender@gmail.com")
+            self.assertEqual(body["to"],[{"email":"tester@gmail.com"}])
+            self.assertTrue(body["subject"].startswith("[TEST]"))
+            self.assertIn("3:00 PM",body["textContent"])
+            self.assertIn("&lt;Student&gt;",body["htmlContent"])
+            self.assertNotIn("fake-secret-key",str(body))
+            return httpx.Response(201,json={"messageId":"fake-message-id"})
+        smtp=Mock()
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            self.assertEqual(send_message(cfg,msg,recipient,smtp,http_client=client),("sent",None))
+            self.assertEqual(send_message(cfg,msg,"other@gmail.com",smtp,http_client=client),("failed","recipient_mismatch"))
+        self.assertEqual(len(calls),1)
+        smtp.assert_not_called()
+        for code,data,expected in [
+            (401,{"message":"secret"},("failed","brevo_authentication_or_permission_failed")),
+            (403,{"message":"secret"},("failed","brevo_authentication_or_permission_failed")),
+            (400,{"message":"secret"},("failed","brevo_http_400")),
+            (429,{"message":"secret"},("retry","brevo_rate_limited")),
+            (503,{"message":"secret"},("uncertain","brevo_http_503")),
+            (201,{},("uncertain","brevo_missing_message_id")),
+        ]:
+            with httpx.Client(transport=httpx.MockTransport(lambda _:httpx.Response(code,json=data))) as client:
+                self.assertEqual(send_message(cfg,msg,recipient,http_client=client),expected)
+        for error,expected in [(httpx.ConnectTimeout("private"),("retry","brevo_connection_failed")),
+                               (httpx.ReadTimeout("private"),("uncertain","brevo_outcome_unknown"))]:
+            client=Mock()
+            client.post.side_effect=error
+            self.assertEqual(send_message(cfg,msg,recipient,http_client=client),expected)
+
+    def test_selective_requeue_only_definite_pre_send_errors(self):
+        from email_protocol import can_retry_failed_smtp
+        for kind in ("smtp_connection_failed","smtp_authentication_failed","smtp_tls_failed"):
+            row=NS(**self.jobs()[0],state="failed",error_code=kind)
+            self.assertTrue(can_retry_failed_smtp(row,self.cfg,NOW,APPT))
+            for state in ("sent","uncertain","queued"):
+                row.state=state
+                self.assertFalse(can_retry_failed_smtp(row,self.cfg,NOW,APPT))
+        row=NS(**self.jobs()[0],state="failed",error_code="smtp_outcome_unknown")
+        self.assertFalse(can_retry_failed_smtp(row,self.cfg,NOW,APPT))
+        row.error_code="smtp_connection_failed"
+        self.assertFalse(can_retry_failed_smtp(row,self.cfg,NOW,NS(**{**vars(APPT),"status":"cancelled"})))

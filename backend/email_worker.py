@@ -1,4 +1,4 @@
-"""Run exactly one independent SMTP worker: python email_worker.py."""
+"""Run exactly one independent email worker: python email_worker.py."""
 import logging
 import time
 from datetime import timedelta
@@ -13,7 +13,7 @@ def prepare(db, row, cfg, now):
 
 def process_outbox(db,cfg,transport=send_message):
     now = utcnow()
-    # A crashed process may have transmitted DATA. Do not resend blindly.
+    # A crashed process may have transmitted an email. Do not resend blindly.
     db.execute(update(EmailOutbox).where(EmailOutbox.state == "sending",
         EmailOutbox.claimed_at < now-timedelta(minutes=5)).values(state="uncertain",error_code="worker_interrupted"))
     db.commit()
@@ -44,11 +44,11 @@ def process_outbox(db,cfg,transport=send_message):
         row.state = "failed" if state == "retry" else state
     row.error_code = error
     db.commit()
-    # Never log addresses, password, appointment content or SMTP error bodies.
+    # Never log addresses, password, appointment content or provider error bodies.
     if row.state in ("failed","uncertain"):
         logger.warning("Email notification %s: %s (%s)",row_id,row.state,row.error_code)
     elif row.state == "sent":
-        logger.info("Email notification %s accepted by SMTP (%s)",row_id,row.kind)
+        logger.info("Email notification %s accepted by %s (%s)",row_id,cfg.transport.upper(),row.kind)
     return True
 
 def main():
@@ -63,7 +63,7 @@ def main():
         raise SystemExit("Set EMAIL_DELIVERY_MODE=test to start the email worker.")
     from database import SessionLocal
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
-    logger.info("Email worker started in %s mode. Keep one worker running.",cfg.mode)
+    logger.info("Email worker started in %s mode using %s. Keep one worker running.",cfg.mode,cfg.transport.upper())
     while True:
         with SessionLocal() as db:
             try:

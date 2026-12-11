@@ -113,3 +113,47 @@ python -m unittest discover -s ai/tests -v
 
 SMTP is mocked. The workflow integration tests use isolated in-memory SQLite
 with an injected database module; they require SQLAlchemy and never connect to TiDB.
+
+## 5. HTTPS transport (Brevo), if SMTP authentication fails
+
+You can use the same durable queue without SMTP. Create a Brevo account,
+register and verify your sender, and generate an API key that permits sending
+transactional emails. Follow the provider's sender/domain requirements;
+free-mail sender domains cannot be authenticated as your own domain. The
+provider may substitute a sending domain or require a domain you control.
+
+In `backend/.env` set:
+
+```dotenv
+EMAIL_DELIVERY_MODE=test
+EMAIL_TRANSPORT=brevo
+EMAIL_BREVO_API_KEY=your_brevo_api_key
+EMAIL_FROM_ADDRESS=your_verified_sender_address
+EMAIL_FROM_NAME=FacultyConnect
+EMAIL_TEST_RECIPIENT=your_test_inbox@gmail.com
+```
+
+Existing SMTP variables are ignored in Brevo mode. Default transport remains
+`smtp` for existing installations. Brevo sends through its fixed HTTPS API
+endpoint using the existing httpx dependency; no additional tables or
+dependencies are required. Stop the old worker, pull the update, validate with
+`python email_protocol.py`, then restart `python email_worker.py`.
+HTTP 201 with a message ID means the provider accepted the message, not that
+it has arrived in the inbox. Temporary connection failures and rate limits
+are retried; ambiguous HTTP outcomes are not blindly retried.
+
+### Recover previously failed SMTP notifications
+
+While the worker is stopped, optionally inspect specific notification IDs
+from its logs. For example:
+
+```powershell
+python retry_email.py 1 2
+python retry_email.py 1 2 --apply
+```
+
+The first command is a dry run; the second requeues only eligible IDs.
+This is restricted to definite pre-transmission SMTP failures, same delivery
+mode, active recipients, and still-confirmed future appointments. Sent,
+uncertain, cancelled, changed or past jobs are never requeued. The script
+does not send any email; restart the worker to dispatch eligible jobs.
